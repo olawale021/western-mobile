@@ -245,6 +245,7 @@ export default function BeauticianDetailScreen() {
             <Row label="Email" value={v.email || '—'} />
             <Row label="Phone" value={v.phone_number || '—'} />
             <Row label="Location" value={v.location || '—'} />
+            <Row label="Instagram" value={v.instagram_username ? `@${String(v.instagram_username).replace(/^@/, '')}` : '—'} />
           </Section>
 
           {!!v.bio && (
