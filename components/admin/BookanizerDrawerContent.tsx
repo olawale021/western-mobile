@@ -27,6 +27,8 @@ interface MenuItem {
   /** url path used by usePathname matching, e.g. '/beauticians' */
   basePath: string;
   children?: SubItem[];
+  /** When the index route only redirects, open this child directly from the drawer. */
+  defaultChildPath?: string;
   /** Hide from non-super-admins (mirrors web sidebar gating). */
   superAdminOnly?: boolean;
 }
@@ -41,6 +43,7 @@ const items: MenuItem[] = [
     children: [{ label: 'Subscriptions', path: 'subscriptions' }],
   },
   { name: 'users', label: 'Users', icon: 'people-outline', basePath: '/users' },
+  { name: 'whatsapp', label: 'WhatsApp', icon: 'logo-whatsapp', basePath: '/whatsapp' },
   {
     name: 'kyc',
     label: 'KYC',
@@ -54,6 +57,7 @@ const items: MenuItem[] = [
     label: 'Payments',
     icon: 'card-outline',
     basePath: '/payments',
+    defaultChildPath: 'webhooks',
     children: [{ label: 'Webhooks', path: 'webhooks' }],
   },
   { name: 'bookings', label: 'Bookings', icon: 'calendar-outline', basePath: '/bookings' },
@@ -254,7 +258,12 @@ export const BookanizerDrawerContent: React.FC<DrawerContentComponentProps> = (p
                   if (hasChildren) {
                     setExpanded((prev) => ({ ...prev, [item.name]: !prev[item.name] }));
                   }
-                  navigateTo(`/(bookanizer)${item.basePath === '/' ? '' : item.basePath}`);
+                  const path = item.defaultChildPath
+                    ? `${item.basePath}/${item.defaultChildPath}`
+                    : item.basePath === '/'
+                    ? ''
+                    : item.basePath;
+                  navigateTo(`/(bookanizer)${path}`);
                 }}
                 activeOpacity={0.7}
               >

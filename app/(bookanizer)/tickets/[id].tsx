@@ -36,6 +36,12 @@ const formatDateTime = (value?: string | null) => {
   });
 };
 
+const formatUserType = (value?: string | null) => {
+  if (!value) return '—';
+  if (value === 'vendor') return 'Beautician';
+  return value.charAt(0).toUpperCase() + value.slice(1).replace(/_/g, ' ');
+};
+
 export default function TicketDetailScreen() {
   const { colors } = useTheme();
   const styles = useThemedStyles(createStyles);
@@ -206,7 +212,7 @@ export default function TicketDetailScreen() {
               <Row label="Name" value={detail.user_name} />
               <Row label="Email" value={detail.user_email} />
               {detail.user_phone ? <Row label="Phone" value={detail.user_phone} /> : null}
-              <Row label="Type" value={detail.user_type} />
+              <Row label="Type" value={formatUserType(detail.user_type)} />
             </Section>
 
             <Section title="Timestamps">

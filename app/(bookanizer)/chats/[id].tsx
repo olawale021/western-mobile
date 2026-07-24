@@ -21,6 +21,12 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { adminApi } from '../../../services/api';
 import { ChatSessionDetail, ChatTurn } from '../../../types/global';
 import { isDocumentPickerAvailable, pickDocument } from '../../../utils/pickDocument';
+import {
+  isImagePickerAvailable,
+  pickImageFromCamera,
+  pickImageFromLibrary,
+  type PickedImage,
+} from '../../../utils/pickImage';
 
 const formatBytes = (bytes?: number | null): string => {
   if (bytes == null) return '';
@@ -30,7 +36,11 @@ const formatBytes = (bytes?: number | null): string => {
 };
 import { useAuth } from '../../../contexts/AuthContext';
 import { StatusBadge } from '../../../components/admin/StatusBadge';
-import { QuickReplyPicker } from '../../../components/admin/QuickReplyPicker';
+import ChatAttachmentMenu from '../../../components/admin/ChatAttachmentMenu';
+import {
+  QuickReplyPicker,
+  type QuickReplyPickerRef,
+} from '../../../components/admin/QuickReplyPicker';
 import CustomerContextSheet from '../../../components/admin/CustomerContextSheet';
 import { fontSize, radius, spacing } from '../../../constants/theme';
 import type { AppColors } from '../../../constants/themes';
@@ -60,8 +70,15 @@ export default function ChatSessionDetailScreen() {
     size?: number;
     mimeType?: string;
   } | null>(null);
+  const [pendingImage, setPendingImage] = useState<{
+    uri: string;
+    mimeType?: string;
+    fileName?: string;
+  } | null>(null);
 
   const scrollRef = useRef<ScrollView | null>(null);
+  const quickReplyRef = useRef<QuickReplyPickerRef>(null);
+  const [attachMenuOpen, setAttachMenuOpen] = useState(false);
 
   const load = useCallback(async () => {
     if (!id) return;
@@ -136,6 +153,7 @@ export default function ChatSessionDetailScreen() {
   const handlePickFile = async () => {
     const file = await pickDocument();
     if (file) {
+      setPendingImage(null);
       setPendingFile({
         uri: file.uri,
         name: file.name,
@@ -145,19 +163,58 @@ export default function ChatSessionDetailScreen() {
     }
   };
 
+  const applyPickedImage = (image: PickedImage) => {
+    setPendingFile(null);
+    setPendingImage({
+      uri: image.uri,
+      mimeType: image.mimeType,
+      fileName: image.fileName,
+    });
+  };
+
+  const handlePickFromCamera = async () => {
+    const image = await pickImageFromCamera();
+    if (image) applyPickedImage(image);
+  };
+
+  const handlePickFromLibrary = async () => {
+    const image = await pickImageFromLibrary();
+    if (image) applyPickedImage(image);
+  };
+
   const canAttachFiles = isDocumentPickerAvailable();
+  const canAttachImages = isImagePickerAvailable();
+  const canSendMessage = !!composer.trim() || !!pendingFile || !!pendingImage;
 
   const handleSend = async () => {
     if (!id) return;
-    if (!composer.trim() && !pendingFile) return;
+    if (!composer.trim() && !pendingFile && !pendingImage) return;
     setSending(true);
     const text = composer.trim();
     try {
-      let attachment:
-        | { file_url: string; file_name?: string; file_size?: number; file_type?: string }
+      let extras:
+        | {
+            image_url?: string;
+            file_url?: string;
+            file_name?: string;
+            file_size?: number;
+            file_type?: string;
+          }
         | undefined;
 
-      if (pendingFile) {
+      if (pendingImage) {
+        const uploadRes = await adminApi.uploadChatImage(id, {
+          uri: pendingImage.uri,
+          mimeType: pendingImage.mimeType,
+          fileName: pendingImage.fileName,
+        });
+        if (!uploadRes.success || !uploadRes.data?.url) {
+          Alert.alert('Error', uploadRes.message || 'Failed to upload image');
+          setSending(false);
+          return;
+        }
+        extras = { image_url: uploadRes.data.url };
+      } else if (pendingFile) {
         const uploadRes = await adminApi.uploadChatFile(id, {
           uri: pendingFile.uri,
           name: pendingFile.name,
@@ -168,7 +225,7 @@ export default function ChatSessionDetailScreen() {
           setSending(false);
           return;
         }
-        attachment = {
+        extras = {
           file_url: uploadRes.data.url,
           file_name: uploadRes.data.name || pendingFile.name,
           file_size: uploadRes.data.size ?? pendingFile.size,
@@ -176,10 +233,11 @@ export default function ChatSessionDetailScreen() {
         };
       }
 
-      const res = await adminApi.sendChatMessage(id, text, attachment);
+      const res = await adminApi.sendChatMessage(id, text, extras);
       if (res.success) {
         setComposer('');
         setPendingFile(null);
+        setPendingImage(null);
         await load();
         setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100);
       } else {
@@ -294,6 +352,18 @@ export default function ChatSessionDetailScreen() {
           {/* Composer */}
           {canSend ? (
             <View style={[styles.composerWrap, { paddingBottom: insets.bottom }]}>
+              {pendingImage && (
+                <View style={styles.imagePreviewWrap}>
+                  <Image source={{ uri: pendingImage.uri }} style={styles.imagePreview} />
+                  <TouchableOpacity
+                    onPress={() => setPendingImage(null)}
+                    hitSlop={6}
+                    style={styles.imagePreviewRemove}
+                  >
+                    <Ionicons name="close" size={14} color="#fff" />
+                  </TouchableOpacity>
+                </View>
+              )}
               {pendingFile && (
                 <View style={styles.filePreview}>
                   <Ionicons
@@ -321,49 +391,59 @@ export default function ChatSessionDetailScreen() {
                 </View>
               )}
               <View style={styles.composer}>
-                <QuickReplyPicker
-                  onSelect={(content) =>
-                    setComposer((prev) => (prev ? prev + '\n' + content : content))
-                  }
-                  customerName={session?.user_name || undefined}
+                <ChatAttachmentMenu
+                  open={attachMenuOpen}
+                  onToggle={() => setAttachMenuOpen((v) => !v)}
+                  onClose={() => setAttachMenuOpen(false)}
                   disabled={sending}
+                  canAttachImages={canAttachImages}
+                  canAttachFiles={canAttachFiles}
+                  onCamera={handlePickFromCamera}
+                  onPhotos={handlePickFromLibrary}
+                  onFile={handlePickFile}
+                  onQuickReply={() => quickReplyRef.current?.open()}
                 />
-                {canAttachFiles ? (
+                <View style={styles.inputPill}>
+                  <TextInput
+                    style={styles.inputPillField}
+                    value={composer}
+                    onChangeText={setComposer}
+                    placeholder="Text Message"
+                    placeholderTextColor={colors.textTertiary}
+                    multiline
+                    editable={!sending}
+                  />
                   <TouchableOpacity
-                    style={[styles.attachBtn, sending && styles.btnDisabled]}
-                    onPress={handlePickFile}
-                    disabled={sending}
-                    hitSlop={6}
-                    accessibilityLabel="Attach file"
+                    style={[
+                      styles.sendBtnInline,
+                      (!canSendMessage || sending) && styles.sendBtnInlineDisabled,
+                    ]}
+                    onPress={handleSend}
+                    disabled={sending || !canSendMessage}
+                    activeOpacity={0.8}
+                    accessibilityLabel="Send message"
                   >
-                    <Ionicons name="attach" size={22} color={colors.textSecondary} />
+                    {sending ? (
+                      <ActivityIndicator color={colors.bookanizerOrange} size="small" />
+                    ) : (
+                      <Ionicons
+                        name="arrow-up-circle"
+                        size={30}
+                        color={canSendMessage ? colors.bookanizerOrange : colors.textTertiary}
+                      />
+                    )}
                   </TouchableOpacity>
-                ) : null}
-                <TextInput
-                  style={styles.composerInput}
-                  value={composer}
-                  onChangeText={setComposer}
-                  placeholder="Type a reply..."
-                  placeholderTextColor={colors.textTertiary}
-                  multiline
-                  editable={!sending}
-                />
-                <TouchableOpacity
-                  style={[
-                    styles.sendBtn,
-                    (sending || (!composer.trim() && !pendingFile)) && styles.btnDisabled,
-                  ]}
-                  onPress={handleSend}
-                  disabled={sending || (!composer.trim() && !pendingFile)}
-                  activeOpacity={0.8}
-                >
-                  {sending ? (
-                    <ActivityIndicator color={colors.textInverse} />
-                  ) : (
-                    <Ionicons name="send" size={18} color={colors.textInverse} />
-                  )}
-                </TouchableOpacity>
+                </View>
               </View>
+              <QuickReplyPicker
+                ref={quickReplyRef}
+                hideTrigger
+                onSelect={(content) =>
+                  setComposer((prev) => (prev ? prev + '\n' + content : content))
+                }
+                customerName={session?.user_name || undefined}
+                disabled={sending}
+              />
             </View>
           ) : (
             <View style={[styles.composerNote, { paddingBottom: spacing.md + insets.bottom }]}>
@@ -604,13 +684,62 @@ const createStyles = (colors: AppColors) => StyleSheet.create({
   composer: {
     flexDirection: 'row',
     alignItems: 'flex-end',
-    gap: spacing.sm,
-    padding: spacing.md,
+    gap: 10,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 10,
   },
-  attachBtn: {
-    width: 44,
-    height: 44,
+  inputPill: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    minHeight: 40,
     borderRadius: 22,
+    paddingLeft: spacing.md,
+    paddingRight: 6,
+    paddingVertical: 6,
+    backgroundColor: colors.divider,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+  },
+  inputPillField: {
+    flex: 1,
+    minHeight: 28,
+    maxHeight: 120,
+    fontSize: fontSize.md,
+    color: colors.textPrimary,
+    paddingTop: Platform.OS === 'ios' ? 6 : 4,
+    paddingBottom: Platform.OS === 'ios' ? 6 : 4,
+    lineHeight: 20,
+  },
+  sendBtnInline: {
+    width: 34,
+    height: 34,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 1,
+  },
+  sendBtnInlineDisabled: {
+    opacity: 0.45,
+  },
+  imagePreviewWrap: {
+    alignSelf: 'flex-start',
+    marginHorizontal: spacing.md,
+    marginTop: spacing.md,
+  },
+  imagePreview: {
+    width: 72,
+    height: 72,
+    borderRadius: radius.md,
+    backgroundColor: colors.divider,
+  },
+  imagePreviewRemove: {
+    position: 'absolute',
+    top: -6,
+    right: -6,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: colors.danger,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -648,27 +777,6 @@ const createStyles = (colors: AppColors) => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.divider,
-  },
-  composerInput: {
-    flex: 1,
-    minHeight: 44,
-    maxHeight: 120,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.lg,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 10,
-    fontSize: fontSize.sm,
-    color: colors.textPrimary,
-    backgroundColor: colors.background,
-  },
-  sendBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: colors.bookanizerOrange,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   composerNote: {
     padding: spacing.md,

@@ -13,6 +13,7 @@ import {
   BookingStats,
   CannedResponsesResponse,
   ChatFileUploadResponse,
+  ChatImageUploadResponse,
   ChatSessionDetail,
   ChatSessionsListResponse,
   CustomerContextData,
@@ -438,18 +439,44 @@ export const adminApi = {
   async sendChatMessage(
     id: string,
     content: string,
-    attachment?: { file_url: string; file_name?: string; file_size?: number; file_type?: string }
+    extras?: {
+      image_url?: string;
+      file_url?: string;
+      file_name?: string;
+      file_size?: number;
+      file_type?: string;
+    }
   ): Promise<ApiResponse> {
     const body: Record<string, any> = { content };
-    if (attachment) {
-      body.file_url = attachment.file_url;
-      if (attachment.file_name) body.file_name = attachment.file_name;
-      if (attachment.file_size != null) body.file_size = attachment.file_size;
-      if (attachment.file_type) body.file_type = attachment.file_type;
+    if (extras?.image_url) body.image_url = extras.image_url;
+    if (extras?.file_url) {
+      body.file_url = extras.file_url;
+      if (extras.file_name) body.file_name = extras.file_name;
+      if (extras.file_size != null) body.file_size = extras.file_size;
+      if (extras.file_type) body.file_type = extras.file_type;
     }
     const response = await apiClient.post<ApiResponse>(
       `/admin/chat-sessions/${id}/message`,
       body
+    );
+    return response.data;
+  },
+
+  async uploadChatImage(
+    id: string,
+    image: { uri: string; mimeType?: string; fileName?: string }
+  ): Promise<ApiResponse<ChatImageUploadResponse>> {
+    const ext = image.mimeType?.split('/')[1] || 'jpg';
+    const formData = new FormData();
+    formData.append('image', {
+      uri: image.uri,
+      type: image.mimeType || 'image/jpeg',
+      name: image.fileName || `chat-image-${Date.now()}.${ext}`,
+    } as any);
+    const response = await apiClient.post<ApiResponse<ChatImageUploadResponse>>(
+      `/admin/chat-sessions/${id}/upload-image`,
+      formData,
+      { headers: { 'Content-Type': 'multipart/form-data' } }
     );
     return response.data;
   },
@@ -598,6 +625,25 @@ export const adminApi = {
 
   // Send a push notification. `target` (NOT target_type) is the field the
   // server reads; supports broadcast, segment and specific-recipient targeting.
+  // Upload a (square-cropped) push-notification image; returns its public URL.
+  async uploadNotificationImage(
+    image: { uri: string; mimeType?: string; fileName?: string }
+  ): Promise<{ success: boolean; url?: string; error?: string }> {
+    const ext = image.mimeType?.split('/')[1] || 'jpg';
+    const formData = new FormData();
+    formData.append('image', {
+      uri: image.uri,
+      type: image.mimeType || 'image/jpeg',
+      name: image.fileName || `notification-${Date.now()}.${ext}`,
+    } as any);
+    const response = await apiClient.post<{ success: boolean; url?: string; error?: string }>(
+      '/admin/notifications/upload-image',
+      formData,
+      { headers: { 'Content-Type': 'multipart/form-data' } }
+    );
+    return response.data;
+  },
+
   async sendNotification(data: {
     title: string;
     body: string;
@@ -606,6 +652,7 @@ export const adminApi = {
     screen?: string;
     channel?: string;
     action_route?: string;
+    image?: string;
     vendor_id?: string;
     target_user_id?: string;
     target_user_type?: string;
@@ -823,6 +870,7 @@ export const adminApi = {
   // ----- Vendors (Beauticians) -----
   async getVendors(params?: {
     search?: string;
+    location?: string;
     sort?: string;
     timeframe?: string;
     segment?: string;
@@ -867,6 +915,8 @@ export const adminApi = {
     status?: string;
     plan_id?: string;
     sort?: 'newest' | 'oldest' | 'expiring_soon';
+    segment?: 'active_trials' | 'expiring_soon' | 'expired' | 'paid';
+    search?: string;
   }): Promise<ApiResponse<Subscription[]>> {
     const response = await apiClient.get<ApiResponse<Subscription[]>>('/admin/subscriptions', {
       params,
@@ -900,6 +950,40 @@ export const adminApi = {
       { days },
     );
     return response.data;
+  },
+
+  // ----- WhatsApp oversight -----
+  async getAdminWhatsappStats(): Promise<ApiResponse<any>> {
+    const r = await apiClient.get('/admin/whatsapp/stats');
+    return r.data;
+  },
+  async getAdminWhatsappLinks(params?: { status?: string; search?: string }): Promise<ApiResponse<any[]>> {
+    const r = await apiClient.get('/admin/whatsapp/links', { params });
+    return r.data;
+  },
+  async getAdminWhatsappConversations(params?: { failed?: boolean; search?: string; source?: string }): Promise<ApiResponse<any[]>> {
+    const r = await apiClient.get('/admin/whatsapp/conversations', { params });
+    return r.data;
+  },
+  async getAdminWhatsappMessages(params?: { failed?: boolean; phone?: string; vendor_id?: string }): Promise<ApiResponse<any[]>> {
+    const r = await apiClient.get('/admin/whatsapp/messages', { params });
+    return r.data;
+  },
+  async adminUnlinkWhatsapp(vendorId: string): Promise<ApiResponse> {
+    const r = await apiClient.post(`/admin/whatsapp/vendors/${vendorId}/unlink`);
+    return r.data;
+  },
+  async adminResendWhatsappWelcome(vendorId: string): Promise<ApiResponse> {
+    const r = await apiClient.post(`/admin/whatsapp/vendors/${vendorId}/resend-welcome`);
+    return r.data;
+  },
+  async getWhatsappBroadcastAudience(audience: 'all' | 'active_only'): Promise<ApiResponse<{ count: number }>> {
+    const r = await apiClient.get('/admin/whatsapp/broadcast/audience', { params: { audience } });
+    return r.data;
+  },
+  async sendWhatsappBroadcast(message: string, audience: 'all' | 'active_only'): Promise<ApiResponse<{ total: number; sent: number; failed: number }>> {
+    const r = await apiClient.post('/admin/whatsapp/broadcast', { message, audience });
+    return r.data;
   },
 
   // ----- Users -----

@@ -36,7 +36,7 @@ type DocFilterValue = 'all' | 'NIN' | 'CAC';
 
 const STATUS_FILTERS: { label: string; value: StatusFilterValue }[] = [
   { label: 'All Statuses', value: 'all' },
-  { label: 'Pending', value: 'pending' },
+  { label: 'In Progress', value: 'pending' },
   { label: 'Verified', value: 'verified' },
   { label: 'Failed', value: 'failed' },
 ];
@@ -177,13 +177,22 @@ export default function KycScreen() {
           </View>
         )}
 
-        {/* Stat tiles */}
+        {/* Stat tiles — one row per document; counts reflect each document's
+            latest outcome, not raw submission attempts. */}
         <View style={styles.gridRow}>
-          <StatGridCard label="Total Submissions" value={stats.total} />
-          <StatGridCard label="Pending" value={stats.pending} accent="yellow" />
+          <StatGridCard
+            label="Identity Verified (NIN)"
+            value={stats.nin_verified ?? stats.verified}
+            accent="green"
+          />
+          <StatGridCard
+            label="Business Verified (CAC)"
+            value={stats.cac_verified ?? 0}
+            accent="green"
+          />
         </View>
         <View style={styles.gridRow}>
-          <StatGridCard label="Verified" value={stats.verified} accent="green" />
+          <StatGridCard label="In Progress" value={stats.pending} accent="yellow" />
           <StatGridCard label="Failed" value={stats.failed} accent="red" />
         </View>
 
@@ -370,7 +379,17 @@ export default function KycScreen() {
                         : '—'
                     }
                   />
+                  {(activeRow.attempt_count || 1) > 1 && (
+                    <DetailField label="Attempts" value={String(activeRow.attempt_count)} />
+                  )}
                 </View>
+
+                {activeRow.status === 'failed' && !!activeRow.failure_reason && (
+                  <View style={styles.reasonBox}>
+                    <Text style={styles.reasonLabel}>Failure reason (from Dojah)</Text>
+                    <Text style={styles.reasonText}>{activeRow.failure_reason}</Text>
+                  </View>
+                )}
 
                 <TouchableOpacity
                   style={styles.linkBtn}
@@ -737,6 +756,22 @@ const createStyles = (colors: AppColors) => StyleSheet.create({
     marginBottom: 2,
   },
   detailFieldValue: { fontSize: fontSize.sm, color: colors.textPrimary, fontWeight: '600' },
+  reasonBox: {
+    backgroundColor: colors.dangerBg,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    marginBottom: spacing.md,
+  },
+  reasonLabel: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: colors.danger,
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+    marginBottom: 2,
+  },
+  reasonText: { fontSize: fontSize.sm, color: colors.danger, fontWeight: '500' },
   linkBtn: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -28,17 +28,10 @@ function BookanizerDrawerNavigator() {
       />
       <Drawer.Screen name="beauticians" options={{ title: 'Beauticians' }} />
       <Drawer.Screen name="users" options={{ title: 'Users' }} />
+      <Drawer.Screen name="whatsapp" options={{ title: 'WhatsApp' }} />
       <Drawer.Screen name="kyc" options={{ title: 'KYC' }} />
-      <Drawer.Screen
-        name="kyc/webhooks"
-        options={{ title: 'KYC Webhooks', drawerItemStyle: { display: 'none' } }}
-      />
       <Drawer.Screen name="transactions" options={{ title: 'Transactions' }} />
       <Drawer.Screen name="payments" options={{ title: 'Payments' }} />
-      <Drawer.Screen
-        name="payments/webhooks"
-        options={{ title: 'Payment Webhooks', drawerItemStyle: { display: 'none' } }}
-      />
       <Drawer.Screen name="bookings" options={{ title: 'Bookings' }} />
       <Drawer.Screen name="reports" options={{ title: 'Reports/Insights' }} />
       <Drawer.Screen name="website-analytics" options={{ title: 'Website Analytics' }} />
