@@ -39,6 +39,7 @@ export default function AdminLayout() {
       <Drawer.Screen name="products" options={{ title: 'Products' }} />
       <Drawer.Screen name="users" options={{ title: 'Users' }} />
       <Drawer.Screen name="reports" options={{ title: 'Report/Insights' }} />
+      <Drawer.Screen name="tools" options={{ title: 'Tools' }} />
       <Drawer.Screen name="settings" options={{ title: 'Settings' }} />
     </Drawer>
   );

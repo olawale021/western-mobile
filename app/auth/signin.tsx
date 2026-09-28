@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -23,35 +23,68 @@ import { useTheme } from '../../contexts/ThemeContext';
 
 type Mode = 'admin' | 'customer_service';
 
+const RESEND_COOLDOWN_SEC = 60;
+
+/**
+ * Passwordless sign-in: enter email → we email a sign-in link + 6-digit
+ * code → enter the code here. (Web admins click the link instead.)
+ */
 export default function SignInScreen() {
   const { colors } = useTheme();
   const styles = useThemedStyles(createStyles);
-
 
   const { login } = useAuth();
   const params = useLocalSearchParams<{ mode?: string }>();
   const mode: Mode = params.mode === 'customer_service' ? 'customer_service' : 'admin';
 
+  const [step, setStep] = useState<'email' | 'code'>('email');
   const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
+  const [code, setCode] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [cooldown, setCooldown] = useState(0);
 
-  const handleSubmit = async () => {
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const t = setInterval(() => setCooldown((c) => c - 1), 1000);
+    return () => clearInterval(t);
+  }, [cooldown]);
+
+  const requestCode = async () => {
     setError(null);
-
-    if (!email.trim() || !password) {
-      setError('Email and password are required');
+    if (!email.trim()) {
+      setError('Email is required');
       return;
     }
-
     setSubmitting(true);
     try {
-      const result = await adminApi.login(email.trim(), password);
+      const result = await adminApi.requestMagicLink(email.trim());
+      if (!result.success) {
+        setError(result.message || 'Could not send the code. Please try again.');
+        return;
+      }
+      setStep('code');
+      setCode('');
+      setCooldown(RESEND_COOLDOWN_SEC);
+    } catch (err: any) {
+      setError(err?.response?.data?.message || err?.message || 'Could not send the code. Please try again.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const verifyCode = async () => {
+    setError(null);
+    if (code.trim().length < 6) {
+      setError('Enter the 6-digit code from your email');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const result = await adminApi.verifyMagicLink(email.trim(), code.trim());
 
       if (!result.success || !result.data) {
-        setError(result.message || 'Login failed');
+        setError(result.message || 'That code is invalid or has expired.');
         return;
       }
 
@@ -83,6 +116,8 @@ export default function SignInScreen() {
     }
   };
 
+  const handleSubmit = step === 'email' ? requestCode : verifyCode;
+
   return (
     <SafeAreaView style={styles.container}>
       <KeyboardAvoidingView
@@ -95,7 +130,10 @@ export default function SignInScreen() {
           showsVerticalScrollIndicator={false}
         >
           <View style={styles.topRow}>
-            <TouchableOpacity onPress={() => router.back()} style={styles.back}>
+            <TouchableOpacity
+              onPress={() => (step === 'code' ? setStep('email') : router.back())}
+              style={styles.back}
+            >
               <Ionicons name="chevron-back" size={24} color={colors.textPrimary} />
             </TouchableOpacity>
           </View>
@@ -106,41 +144,41 @@ export default function SignInScreen() {
             </View>
 
             <View style={styles.form}>
-              <TextInput
-                style={styles.input}
-                value={email}
-                onChangeText={setEmail}
-                autoCapitalize="none"
-                keyboardType="email-address"
-                autoComplete="email"
-                placeholder="Email Address"
-                placeholderTextColor={colors.textTertiary}
-                editable={!submitting}
-              />
-
-              <View style={styles.passwordRow}>
-                <TextInput
-                  style={[styles.input, styles.passwordInput]}
-                  value={password}
-                  onChangeText={setPassword}
-                  secureTextEntry={!showPassword}
-                  autoComplete="password"
-                  placeholder="Password"
-                  placeholderTextColor={colors.textTertiary}
-                  editable={!submitting}
-                />
-                <TouchableOpacity
-                  style={styles.eyeButton}
-                  onPress={() => setShowPassword(s => !s)}
-                  hitSlop={8}
-                >
-                  <Ionicons
-                    name={showPassword ? 'eye-off-outline' : 'eye-outline'}
-                    size={20}
-                    color={colors.textSecondary}
+              {step === 'email' ? (
+                <>
+                  <Text style={styles.hint}>
+                    Enter your admin email and we&apos;ll send you a 6-digit sign-in code.
+                  </Text>
+                  <TextInput
+                    style={styles.input}
+                    value={email}
+                    onChangeText={setEmail}
+                    autoCapitalize="none"
+                    keyboardType="email-address"
+                    autoComplete="email"
+                    placeholder="Email Address"
+                    placeholderTextColor={colors.textTertiary}
+                    editable={!submitting}
                   />
-                </TouchableOpacity>
-              </View>
+                </>
+              ) : (
+                <>
+                  <Text style={styles.hint}>
+                    We sent a 6-digit code to {email.trim()}. It expires in 15 minutes.
+                  </Text>
+                  <TextInput
+                    style={[styles.input, styles.codeInput]}
+                    value={code}
+                    onChangeText={(v) => setCode(v.replace(/[^0-9]/g, ''))}
+                    keyboardType="number-pad"
+                    maxLength={6}
+                    placeholder="••••••"
+                    placeholderTextColor={colors.textTertiary}
+                    editable={!submitting}
+                    autoFocus
+                  />
+                </>
+              )}
 
               {error && <Text style={styles.error}>{error}</Text>}
 
@@ -153,9 +191,23 @@ export default function SignInScreen() {
                 {submitting ? (
                   <ActivityIndicator color={colors.brandText} />
                 ) : (
-                  <Text style={styles.buttonText}>Sign In</Text>
+                  <Text style={styles.buttonText}>
+                    {step === 'email' ? 'Email me a code' : 'Sign In'}
+                  </Text>
                 )}
               </TouchableOpacity>
+
+              {step === 'code' && (
+                <TouchableOpacity
+                  onPress={requestCode}
+                  disabled={submitting || cooldown > 0}
+                  style={styles.resend}
+                >
+                  <Text style={[styles.resendText, (submitting || cooldown > 0) && styles.resendDisabled]}>
+                    {cooldown > 0 ? `Resend code in ${cooldown}s` : 'Resend code'}
+                  </Text>
+                </TouchableOpacity>
+              )}
             </View>
           </View>
 
@@ -194,6 +246,11 @@ const createStyles = (colors: AppColors) => StyleSheet.create({
     width: '100%',
     gap: spacing.md,
   },
+  hint: {
+    color: colors.textSecondary,
+    fontSize: fontSize.sm,
+    textAlign: 'center',
+  },
   input: {
     borderWidth: 1,
     borderColor: colors.border,
@@ -204,16 +261,11 @@ const createStyles = (colors: AppColors) => StyleSheet.create({
     color: colors.textPrimary,
     backgroundColor: colors.background,
   },
-  passwordRow: { position: 'relative' },
-  passwordInput: { paddingRight: 48 },
-  eyeButton: {
-    position: 'absolute',
-    right: spacing.md,
-    top: 0,
-    bottom: 0,
-    width: 32,
-    alignItems: 'center',
-    justifyContent: 'center',
+  codeInput: {
+    textAlign: 'center',
+    fontSize: fontSize.xl,
+    letterSpacing: 12,
+    fontWeight: '700',
   },
   error: {
     color: colors.danger,
@@ -232,6 +284,16 @@ const createStyles = (colors: AppColors) => StyleSheet.create({
     fontSize: fontSize.md,
     fontWeight: '700',
   },
+  resend: {
+    alignItems: 'center',
+    paddingVertical: spacing.sm,
+  },
+  resendText: {
+    color: colors.brand,
+    fontSize: fontSize.sm,
+    fontWeight: '600',
+  },
+  resendDisabled: { opacity: 0.5 },
   footer: {
     textAlign: 'center',
     color: colors.textSecondary,

@@ -13,23 +13,24 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { adminApi } from '../../services/api';
+import { router } from 'expo-router';
+import { adminApi } from '../../../services/api';
 import {
   UserGrowthPoint,
   UserRow,
   UserStats,
   WaitlistEntry,
   WaitlistResponse,
-} from '../../types/global';
-import { AdminHeader } from '../../components/admin/AdminHeader';
-import { StatGridCard } from '../../components/admin/StatGridCard';
-import { UserGrowthChart } from '../../components/admin/UserGrowthChart';
-import { UsersTable } from '../../components/admin/UsersTable';
-import { WaitlistTable } from '../../components/admin/WaitlistTable';
-import { fontSize, radius, spacing } from '../../constants/theme';
-import type { AppColors } from '../../constants/themes';
-import { useThemedStyles } from '../../hooks/useThemedStyles';
-import { useTheme } from '../../contexts/ThemeContext';
+} from '../../../types/global';
+import { AdminHeader } from '../../../components/admin/AdminHeader';
+import { StatGridCard } from '../../../components/admin/StatGridCard';
+import { UserGrowthChart } from '../../../components/admin/UserGrowthChart';
+import { UsersTable } from '../../../components/admin/UsersTable';
+import { WaitlistTable } from '../../../components/admin/WaitlistTable';
+import { fontSize, radius, spacing } from '../../../constants/theme';
+import type { AppColors } from '../../../constants/themes';
+import { useThemedStyles } from '../../../hooks/useThemedStyles';
+import { useTheme } from '../../../contexts/ThemeContext';
 
 type WaitlistType = 'all' | 'client' | 'vendor';
 
@@ -447,7 +448,14 @@ export default function UsersScreen() {
             tableY.current = e.nativeEvent.layout.y;
           }}
         >
-          <UsersTable data={list} loading={loading} pageSize={5} />
+          <UsersTable
+            data={list}
+            loading={loading}
+            pageSize={5}
+            onRowPress={(u) =>
+              router.push({ pathname: '/(bookanizer)/users/[id]', params: { id: u.client_id } })
+            }
+          />
         </View>
 
         {/* Waitlist */}

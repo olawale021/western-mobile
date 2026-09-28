@@ -58,11 +58,13 @@ export const MostBookedVendorsList: React.FC<MostBookedVendorsListProps> = ({
 
               <View style={{ flex: 1 }}>
                 <Text style={styles.name} numberOfLines={1}>
-                  {vendor.name || 'Unnamed'}
+                  {vendor.business_name || vendor.name || 'Unnamed'}
                 </Text>
-                <Text style={styles.business} numberOfLines={1}>
-                  {vendor.business_name}
-                </Text>
+                {vendor.name && vendor.name !== vendor.business_name ? (
+                  <Text style={styles.business} numberOfLines={1}>
+                    {vendor.name}
+                  </Text>
+                ) : null}
               </View>
 
               <Text style={styles.bookings}>

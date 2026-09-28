@@ -65,16 +65,52 @@ export interface VendorRow {
 
 export type VendorStatus = 'active' | 'pending' | 'suspended' | 'inactive';
 
+/** Fields a super admin may edit via PATCH /admin/vendors/:id/details */
+export interface VendorEditableDetails {
+  first_name?: string | null;
+  last_name?: string | null;
+  business_name?: string | null;
+  email?: string | null;
+  phone_number?: string | null;
+  location?: string | null;
+  bio?: string | null;
+  website?: string | null;
+  instagram_username?: string | null;
+}
+
+export interface VendorDetailsUpdateResponse {
+  vendor: VendorEditableDetails & { vendor_id: string };
+  changes: Record<string, { from: string | null; to: string | null }>;
+}
+
+export interface VendorAuditLogEntry {
+  id: string | number;
+  admin_id: string | null;
+  admin_name?: string | null;
+  admin_email?: string | null;
+  action: string;
+  details: {
+    vendor_id?: string;
+    business_name?: string | null;
+    admin_email?: string | null;
+    changes?: Record<string, { from: string | null; to: string | null }>;
+    [key: string]: any;
+  } | null;
+  ip_address?: string | null;
+  created_at: string;
+}
+
 export interface VendorDetail {
   vendor: {
     vendor_id: string;
-    business_name?: string;
-    first_name?: string;
-    last_name?: string;
-    email?: string;
-    phone_number?: string;
-    bio?: string;
-    location?: string;
+    business_name?: string | null;
+    first_name?: string | null;
+    last_name?: string | null;
+    email?: string | null;
+    phone_number?: string | null;
+    bio?: string | null;
+    location?: string | null;
+    website?: string | null;
     instagram_username?: string | null;
     status?: string;
     verified_status?: boolean;
@@ -104,6 +140,69 @@ export interface VendorDetail {
     daysRemaining: number;
     expiresAt: string | null;
   };
+  [key: string]: any;
+}
+
+/** Fields an admin may edit via PATCH /admin/clients/:id/details */
+export interface ClientEditableDetails {
+  full_name?: string | null;
+  email?: string | null;
+  phone_number?: string | null;
+  location?: string | null;
+}
+
+export interface ClientDetailsUpdateResponse {
+  client: ClientEditableDetails & { client_id: string; is_guest?: boolean };
+  changes: Record<string, { from: string | null; to: string | null }>;
+}
+
+/** Same shape as the vendor audit log — entries for 'update_client_details' etc. */
+export type ClientAuditLogEntry = VendorAuditLogEntry;
+
+/** GET /admin/users/:user_id — full client profile + activity */
+export interface UserDetail {
+  user: {
+    client_id: string;
+    full_name?: string | null;
+    email?: string | null;
+    phone_number?: string | null;
+    location?: string | null;
+    is_guest?: boolean;
+    status?: string;
+    profile_picture?: string | null;
+    created_at?: string;
+    [key: string]: any;
+  };
+  bookings?: Array<{
+    booking_id: string;
+    status?: string;
+    total_amount?: number | string;
+    appointment_date?: string;
+    created_at?: string;
+    vendors?: { business_name?: string | null } | null;
+    services?: { title?: string | null } | null;
+    [key: string]: any;
+  }>;
+  bookingStats?: {
+    total?: number;
+    completed?: number;
+    pending?: number;
+    confirmed?: number;
+    cancelled?: number;
+  };
+  totalSpent?: number;
+  favorites?: Array<{
+    vendor_id?: string;
+    business_name?: string | null;
+    profile_picture?: string | null;
+    average_rating?: number;
+  } | null>;
+  wallet?: { balance?: number; pending_balance?: number };
+  referralInfo?: {
+    referral_code?: string;
+    total_referrals?: number;
+    total_points_earned?: number;
+  } | null;
   [key: string]: any;
 }
 
@@ -799,6 +898,26 @@ export interface LogStats {
   webhook: number;
   admin: number;
   system: number;
+}
+
+// ----- Audit Logs (client/beautician action trail) -----
+export interface AuditLogEntry extends LogEntry {
+  actor_id: string | null;
+  actor_type: string | null;
+  ip_address: string | null;
+}
+
+export interface AuditLogsListResponse {
+  logs: AuditLogEntry[];
+  total: number;
+}
+
+export interface AuditLogStats {
+  total: number;
+  client: number;
+  vendor: number;
+  team_member: number;
+  guest: number;
 }
 
 // ----- Security Dashboard -----

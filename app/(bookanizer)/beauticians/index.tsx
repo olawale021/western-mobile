@@ -80,7 +80,7 @@ const SEGMENT_LABELS: Record<Exclude<VendorSegment, ''>, string> = {
   without_pic: 'Without profile picture',
   profile_complete: 'Complete profile',
   active_30d: 'Active (30D booked)',
-  with_bookings: 'With bookings',
+  with_bookings: 'Active booked',
   no_bookings: 'No bookings',
   repeat: 'Repeat (>1 booking)',
   dormant: 'Dormant',
@@ -146,7 +146,7 @@ export default function BeauticiansIndexScreen() {
           sort,
           segment: segment || undefined,
         }),
-        adminApi.getMostBookedVendors('all', 4),
+        adminApi.getMostBookedVendors('all', 5),
         adminApi.getMostBookedServices('all'),
         adminApi.getUserGrowth(7),
       ]);
@@ -290,11 +290,11 @@ export default function BeauticiansIndexScreen() {
             active={segment === ''}
           />
           <StatGridCard
-            label="Active (30D Booked)"
-            value={stats?.activeLast30d ?? 0}
+            label="Active Booked"
+            value={stats?.withBookings ?? 0}
             accent="yellow"
-            onPress={() => toggleSegment('active_30d')}
-            active={segment === 'active_30d'}
+            onPress={() => toggleSegment('with_bookings')}
+            active={segment === 'with_bookings'}
           />
         </View>
         <View style={styles.gridRow}>
@@ -415,10 +415,10 @@ export default function BeauticiansIndexScreen() {
         </View>
         <View style={styles.gridRow}>
           <StatGridCard
-            label="With Bookings"
-            value={stats?.withBookings ?? 0}
-            onPress={() => toggleSegment('with_bookings')}
-            active={segment === 'with_bookings'}
+            label="Booked Last 30D"
+            value={stats?.activeLast30d ?? 0}
+            onPress={() => toggleSegment('active_30d')}
+            active={segment === 'active_30d'}
           />
           <StatGridCard
             label="Dormant"

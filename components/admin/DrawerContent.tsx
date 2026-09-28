@@ -24,6 +24,7 @@ const menuItems: MenuItem[] = [
   { name: 'products', label: 'Products', icon: 'cube-outline' },
   { name: 'users', label: 'Users', icon: 'people-outline' },
   { name: 'reports', label: 'Report/Insights', icon: 'pie-chart-outline' },
+  { name: 'tools', label: 'Tools', icon: 'construct-outline' },
   { name: 'settings', label: 'Settings', icon: 'settings-outline' },
 ];
 

@@ -23,7 +23,7 @@ import type { AppColors } from '../../constants/themes';
 import { useThemedStyles } from '../../hooks/useThemedStyles';
 import { useTheme } from '../../contexts/ThemeContext';
 
-type Opt = { value: string; label: string };
+export type Opt = { value: string; label: string };
 
 type TargetKind = 'all' | 'clients' | 'vendors' | 'specific_user';
 
@@ -34,7 +34,7 @@ const TARGETS: { value: TargetKind; label: string }[] = [
   { value: 'specific_user', label: 'Specific User' },
 ];
 
-const VENDOR_SUBTARGETS: Opt[] = [
+export const VENDOR_SUBTARGETS: Opt[] = [
   { value: 'all_vendors', label: 'All Beauticians' },
   { value: 'verified', label: 'Verified Only' },
   { value: 'unverified', label: 'Unverified Only' },
@@ -46,16 +46,20 @@ const VENDOR_SUBTARGETS: Opt[] = [
   { value: 'both_verified', label: 'Both NIN & CAC Verified' },
   { value: 'no_profile_picture', label: 'No Profile Picture' },
   { value: 'profile_incomplete', label: 'Profile Incomplete' },
+  { value: 'no_phone_number', label: 'No Phone Number' },
+  { value: 'no_location', label: 'No Address' },
   { value: 'no_services', label: 'No Services Added' },
   { value: 'no_bookings', label: 'No Bookings Yet' },
   { value: 'dormant', label: 'Dormant (>30d, 0 bookings)' },
   { value: 'select', label: 'Select Specific Beauticians' },
 ];
 
-const CLIENT_SUBTARGETS: Opt[] = [
+export const CLIENT_SUBTARGETS: Opt[] = [
   { value: 'all_clients', label: 'All Users' },
   { value: 'no_profile_picture', label: 'No Profile Picture' },
   { value: 'profile_incomplete', label: 'Profile Incomplete' },
+  { value: 'no_phone_number', label: 'No Phone Number' },
+  { value: 'no_location', label: 'No Address' },
   { value: 'no_bookings', label: 'No Bookings Yet' },
   { value: 'dormant', label: 'Dormant (>30d, 0 bookings)' },
 ];
@@ -169,7 +173,7 @@ interface SendNotificationModalProps {
 
 /* ----------------------------- Reusable bits ----------------------------- */
 
-const Dropdown: React.FC<{
+export const Dropdown: React.FC<{
   value: string;
   options: Opt[];
   onChange: (v: string) => void;
@@ -232,7 +236,7 @@ const Dropdown: React.FC<{
   );
 };
 
-function AsyncSearch<T>(props: {
+export function AsyncSearch<T>(props: {
   placeholder: string;
   fetchFn: (q: string) => Promise<T[]>;
   keyOf: (item: T) => string;
@@ -353,6 +357,13 @@ export const SendNotificationModal: React.FC<SendNotificationModalProps> = ({
   const [showConfirm, setShowConfirm] = useState(false);
   const [sending, setSending] = useState(false);
 
+  // Delivery method — push and/or WhatsApp. WhatsApp costs money per message
+  // (Meta billing), unlike push, so the confirm dialog shows a recipient
+  // count for it before the admin can send.
+  const [deliveryChannels, setDeliveryChannels] = useState<('push' | 'whatsapp')[]>(['push']);
+  const [audiencePreview, setAudiencePreview] = useState<{ pushRecipients: number; whatsappRecipients: number } | null>(null);
+  const [isLoadingPreview, setIsLoadingPreview] = useState(false);
+
   // Scheduling state
   const [scheduleMode, setScheduleMode] = useState<'now' | 'schedule'>('now');
   const [scheduleType, setScheduleType] = useState<'one_time' | 'recurring'>('one_time');
@@ -364,6 +375,20 @@ export const SendNotificationModal: React.FC<SendNotificationModalProps> = ({
   }, []);
   const editingScheduledId = initial?.scheduled_id || null;
   const insets = useSafeAreaInsets();
+
+  // WhatsApp template *variables* reject newlines/tabs and 4+ consecutive
+  // spaces (Meta error 132018) — only relevant when WhatsApp is selected.
+  const whatsappMessageError = /[\n\t]/.test(body)
+    ? "WhatsApp messages can't contain line breaks — write it as one paragraph."
+    : / {5,}/.test(body)
+    ? "WhatsApp messages can't contain more than 4 consecutive spaces."
+    : null;
+
+  const toggleDeliveryChannel = (c: 'push' | 'whatsapp') => {
+    setDeliveryChannels((prev) =>
+      prev.includes(c) ? prev.filter((x) => x !== c) : [...prev, c]
+    );
+  };
 
   // Initialise (or reset) whenever the modal is opened.
   useEffect(() => {
@@ -403,6 +428,8 @@ export const SendNotificationModal: React.FC<SendNotificationModalProps> = ({
     setFormError(null);
     setShowConfirm(false);
     setSending(false);
+    setDeliveryChannels(['push']);
+    setAudiencePreview(null);
 
     // Hydrate scheduling state — when editing a scheduled notification,
     // initial.next_run_at / repeat_cron will be set.
@@ -509,10 +536,24 @@ export const SendNotificationModal: React.FC<SendNotificationModalProps> = ({
           return 'vendors_verified';
         case 'unverified':
           return 'vendors_unverified';
+        case 'nin_verified':
+          return 'vendors_nin_verified';
+        case 'nin_not_verified':
+          return 'vendors_nin_not_verified';
+        case 'cac_verified':
+          return 'vendors_cac_verified';
+        case 'cac_not_verified':
+          return 'vendors_cac_not_verified';
+        case 'both_verified':
+          return 'vendors_both_verified';
         case 'no_profile_picture':
           return 'vendors_no_profile_picture';
         case 'profile_incomplete':
           return 'vendors_profile_incomplete';
+        case 'no_phone_number':
+          return 'vendors_no_phone_number';
+        case 'no_location':
+          return 'vendors_no_location';
         case 'no_services':
           return 'vendors_no_services';
         case 'no_bookings':
@@ -531,6 +572,10 @@ export const SendNotificationModal: React.FC<SendNotificationModalProps> = ({
           return 'clients_no_profile_picture';
         case 'profile_incomplete':
           return 'clients_profile_incomplete';
+        case 'no_phone_number':
+          return 'clients_no_phone_number';
+        case 'no_location':
+          return 'clients_no_location';
         case 'no_bookings':
           return 'clients_no_bookings';
         case 'dormant':
@@ -590,10 +635,49 @@ export const SendNotificationModal: React.FC<SendNotificationModalProps> = ({
     ) {
       payload.target_vendor_ids = selectedVendors.map((v) => v.vendor_id);
     }
+    if (scheduleMode === 'now') {
+      payload.delivery_channels = deliveryChannels;
+    }
     return payload;
   };
 
-  const handleReview = () => {
+  // Same target-resolution fields as buildPayload, without title/body/etc —
+  // used to preview recipient counts before the send actually happens.
+  const previewPayload = () => {
+    const payload: Parameters<typeof adminApi.previewNotificationAudience>[0] = {
+      target: resolvedTarget(),
+      platform,
+    };
+    if (target === 'specific_user' && selectedUser) {
+      payload.target_user_id = selectedUser.user_id;
+      payload.target_user_type = selectedUser.user_type;
+    }
+    if (
+      target === 'vendors' &&
+      vendorSubTarget !== 'all_vendors' &&
+      selectedVendors.length > 0
+    ) {
+      payload.target_vendor_ids = selectedVendors.map((v) => v.vendor_id);
+    }
+    return payload;
+  };
+
+  const fetchAudiencePreview = async () => {
+    setIsLoadingPreview(true);
+    setAudiencePreview(null);
+    try {
+      const res = await adminApi.previewNotificationAudience(previewPayload());
+      if (res.success && res.data) {
+        setAudiencePreview(res.data);
+      }
+    } catch {
+      // Best-effort — if the preview fails, the confirm dialog just shows no counts.
+    } finally {
+      setIsLoadingPreview(false);
+    }
+  };
+
+  const handleReview = async () => {
     if (!title.trim() || !body.trim()) {
       setFormError('Title and message are both required.');
       return;
@@ -635,7 +719,20 @@ export const SendNotificationModal: React.FC<SendNotificationModalProps> = ({
         return;
       }
     }
+    if (scheduleMode === 'now') {
+      if (deliveryChannels.length === 0) {
+        setFormError('Select at least one delivery method.');
+        return;
+      }
+      if (deliveryChannels.includes('whatsapp') && whatsappMessageError) {
+        setFormError(whatsappMessageError);
+        return;
+      }
+    }
     setFormError(null);
+    if (scheduleMode === 'now') {
+      await fetchAudiencePreview();
+    }
     setShowConfirm(true);
   };
 
@@ -991,6 +1088,45 @@ export const SendNotificationModal: React.FC<SendNotificationModalProps> = ({
             <Dropdown value={platform} options={PLATFORMS} onChange={(v) => setPlatform(v as typeof platform)} />
           </Field>
 
+          {/* Delivery method */}
+          <Field
+            label="Delivery Method"
+            hint="WhatsApp costs money per message (Meta billing) — you'll see how many people it will actually reach before sending."
+          >
+            <View style={styles.deliveryRow}>
+              <TouchableOpacity
+                style={styles.deliveryOption}
+                onPress={() => toggleDeliveryChannel('push')}
+                activeOpacity={0.7}
+              >
+                <Ionicons
+                  name={deliveryChannels.includes('push') ? 'checkbox' : 'square-outline'}
+                  size={20}
+                  color={deliveryChannels.includes('push') ? colors.bookanizerOrange : colors.textTertiary}
+                />
+                <Text style={styles.deliveryOptionText}>Push Notification</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.deliveryOption}
+                onPress={() => toggleDeliveryChannel('whatsapp')}
+                activeOpacity={0.7}
+              >
+                <Ionicons
+                  name={deliveryChannels.includes('whatsapp') ? 'checkbox' : 'square-outline'}
+                  size={20}
+                  color={deliveryChannels.includes('whatsapp') ? colors.bookanizerOrange : colors.textTertiary}
+                />
+                <Text style={styles.deliveryOptionText}>WhatsApp</Text>
+              </TouchableOpacity>
+            </View>
+            {deliveryChannels.includes('whatsapp') && whatsappMessageError && (
+              <Text style={[styles.fieldHint, { color: colors.danger }]}>⚠ {whatsappMessageError}</Text>
+            )}
+            {deliveryChannels.includes('whatsapp') && imageUrl ? (
+              <Text style={styles.fieldHint}>Note: the image only applies to the push notification, not WhatsApp.</Text>
+            ) : null}
+          </Field>
+
           {/* Channel */}
           <Field label="Notification Channel" hint="Which tab the notification appears in">
             <Dropdown value={channel} options={CHANNELS} onChange={setChannel} />
@@ -1227,6 +1363,37 @@ export const SendNotificationModal: React.FC<SendNotificationModalProps> = ({
                 <Text style={styles.confirmMeta}>In-app route: {actionRoute}</Text>
               ) : null}
             </View>
+            {scheduleMode === 'now' && (
+              <View style={styles.confirmPreviewBox}>
+                {isLoadingPreview ? (
+                  <Text style={styles.confirmMeta}>Checking recipients…</Text>
+                ) : audiencePreview ? (
+                  <>
+                    {deliveryChannels.includes('push') && (
+                      <Text style={styles.confirmMeta}>
+                        Push: <Text style={styles.confirmStrong}>{audiencePreview.pushRecipients}</Text>{' '}
+                        device{audiencePreview.pushRecipients === 1 ? '' : 's'}
+                      </Text>
+                    )}
+                    {deliveryChannels.includes('whatsapp') && (
+                      <Text style={styles.confirmMeta}>
+                        WhatsApp: <Text style={styles.confirmStrong}>{audiencePreview.whatsappRecipients}</Text>{' '}
+                        recipient{audiencePreview.whatsappRecipients === 1 ? '' : 's'} (linked & opted-in)
+                      </Text>
+                    )}
+                    {deliveryChannels.includes('whatsapp') && audiencePreview.whatsappRecipients === 0 && (
+                      <Text style={[styles.confirmMeta, { color: colors.danger }]}>
+                        {deliveryChannels.includes('push')
+                          ? '⚠ No one in this audience is WhatsApp-reachable — only push will send.'
+                          : '⚠ No one in this audience is WhatsApp-reachable. Nothing will send.'}
+                      </Text>
+                    )}
+                  </>
+                ) : (
+                  <Text style={styles.confirmMeta}>Recipient count unavailable — send will still work.</Text>
+                )}
+              </View>
+            )}
             <View style={styles.confirmActions}>
               <TouchableOpacity
                 style={[styles.confirmBtn, styles.confirmCancel]}
@@ -1238,7 +1405,13 @@ export const SendNotificationModal: React.FC<SendNotificationModalProps> = ({
               <TouchableOpacity
                 style={[styles.confirmBtn, styles.confirmSend, sending && { opacity: 0.6 }]}
                 onPress={handleSend}
-                disabled={sending}
+                disabled={
+                  sending ||
+                  (scheduleMode === 'now' &&
+                    !deliveryChannels.includes('push') &&
+                    !!audiencePreview &&
+                    audiencePreview.whatsappRecipients === 0)
+                }
               >
                 {sending ? (
                   <ActivityIndicator size="small" color={colors.textInverse} />
@@ -1258,7 +1431,7 @@ export const SendNotificationModal: React.FC<SendNotificationModalProps> = ({
   );
 };
 
-const Field: React.FC<{ label: string; hint?: string; children: React.ReactNode }> = ({
+export const Field: React.FC<{ label: string; hint?: string; children: React.ReactNode }> = ({
   label,
   hint,
   children,
@@ -1439,6 +1612,9 @@ const createStyles = (colors: AppColors) => StyleSheet.create({
   checkText: { flex: 1 },
   checkPrimary: { fontSize: fontSize.sm, color: colors.textPrimary },
   checkSecondary: { fontSize: fontSize.xs, color: colors.textSecondary },
+  deliveryRow: { flexDirection: 'row', gap: spacing.lg },
+  deliveryOption: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  deliveryOptionText: { fontSize: fontSize.sm, color: colors.textPrimary },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.sm },
   chip: {
     flexDirection: 'row',
@@ -1626,6 +1802,13 @@ const createStyles = (colors: AppColors) => StyleSheet.create({
   confirmPreviewTitle: { fontSize: fontSize.sm, fontWeight: '700', color: colors.textPrimary },
   confirmPreviewBody: { fontSize: fontSize.sm, color: colors.textSecondary, lineHeight: 20 },
   confirmMeta: { fontSize: fontSize.xs, color: colors.textTertiary, marginTop: 2 },
+  confirmPreviewBox: {
+    backgroundColor: colors.background,
+    borderRadius: radius.md,
+    padding: spacing.md,
+    marginTop: spacing.sm,
+    gap: 2,
+  },
   confirmActions: {
     flexDirection: 'row',
     gap: spacing.sm,

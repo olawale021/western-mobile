@@ -37,6 +37,7 @@ function BookanizerDrawerNavigator() {
       <Drawer.Screen name="website-analytics" options={{ title: 'Website Analytics' }} />
       <Drawer.Screen name="referrals" options={{ title: 'Referrals' }} />
       <Drawer.Screen name="promotions" options={{ title: 'Promotions' }} />
+      <Drawer.Screen name="marketplace" options={{ title: 'Marketplace' }} />
       <Drawer.Screen name="notifications" options={{ title: 'Notifications' }} />
       <Drawer.Screen
         name="notifications-inbox"
@@ -47,6 +48,7 @@ function BookanizerDrawerNavigator() {
       <Drawer.Screen name="tickets" options={{ title: 'Email Tickets' }} />
       <Drawer.Screen name="chats" options={{ title: 'Chat Sessions' }} />
       <Drawer.Screen name="logs" options={{ title: 'Logs' }} />
+      <Drawer.Screen name="audit-logs" options={{ title: 'Audit Logs' }} />
       <Drawer.Screen name="security" options={{ title: 'System & Security' }} />
       <Drawer.Screen name="settings" options={{ title: 'Settings' }} />
     </Drawer>

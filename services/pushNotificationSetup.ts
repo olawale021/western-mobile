@@ -148,7 +148,7 @@ class PushNotificationSetup {
   /**
    * Deep-link from a tapped notification into the right admin screen.
    * Notification data shape (from the server side):
-   *   { type: 'admin_new_vendor' | 'admin_kyc_pending' | 'admin_new_ticket' | 'admin_chat_escalation', vendor_id?, ticket_id?, session_id? }
+   *   { type: 'admin_new_vendor' | 'admin_new_client' | 'admin_kyc_pending' | 'admin_new_ticket' | 'admin_chat_escalation', vendor_id?, client_id?, ticket_id?, session_id? }
    */
   async handleNotificationResponse(response: Notifications.NotificationResponse): Promise<void> {
     const data = response.notification.request.content.data as Record<string, any> | undefined;
@@ -167,6 +167,14 @@ class PushNotificationSetup {
             router.push(`/(bookanizer)/beauticians/${data.vendor_id}` as any);
           } else {
             router.push('/(bookanizer)/beauticians');
+          }
+          break;
+
+        case 'admin_new_client':
+          if (data.client_id) {
+            router.push(`/(bookanizer)/users/${data.client_id}` as any);
+          } else {
+            router.push('/(bookanizer)/users');
           }
           break;
 

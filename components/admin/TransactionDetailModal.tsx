@@ -159,7 +159,7 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
                         value={fmtAmount(transaction.servicePrice)}
                       />
                       <Row
-                        label="Service Fee (5%)"
+                        label="Service Fee (3%, flat ₦5,000 from ₦100k)"
                         value={fmtAmount(transaction.serviceFee)}
                       />
                       <Row label="VAT (7.5%)" value={fmtAmount(transaction.vatFee)} />

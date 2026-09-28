@@ -48,6 +48,7 @@ export default function BookingDetailScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [completing, setCompleting] = useState(false);
+  const [sendingLink, setSendingLink] = useState(false);
 
   const load = useCallback(async () => {
     if (!id) return;
@@ -113,6 +114,31 @@ export default function BookingDetailScreen() {
         },
       ]
     );
+  };
+
+  // Guest deposit bookings: the beautician can't complete until the balance
+  // is paid, so admins can nudge the guest with the pay-balance link.
+  const showBalanceLink =
+    !!detail &&
+    detail.is_guest_booking === true &&
+    detail.payment_status === 'deposit_paid' &&
+    ['pending', 'confirmed'].includes(String(detail.booking_status).toLowerCase());
+
+  const onSendBalanceLink = async () => {
+    if (!id || sendingLink) return;
+    setSendingLink(true);
+    try {
+      const res = await adminApi.sendBalanceLink(id);
+      if (res.success) {
+        Alert.alert('Link sent', 'The payment link was sent to the client by email and WhatsApp.');
+      } else {
+        Alert.alert('Failed', res.message || 'Could not send the payment link.');
+      }
+    } catch (err: any) {
+      Alert.alert('Failed', err?.response?.data?.message || err?.message || 'Network error');
+    } finally {
+      setSendingLink(false);
+    }
   };
 
   const fmtAmount = (n?: number | null) =>
@@ -190,6 +216,29 @@ export default function BookingDetailScreen() {
                 </Text>
               )}
             </View>
+
+            {showBalanceLink && (
+              <View style={styles.balanceCard}>
+                <Text style={styles.balanceTitle}>
+                  Balance unpaid{detail.remaining_amount ? ` — ${fmtAmount(detail.remaining_amount)}` : ''}
+                </Text>
+                <Text style={styles.balanceText}>
+                  Guest paid a deposit. The beautician can&apos;t complete this booking until the balance is paid via the link.
+                </Text>
+                <TouchableOpacity
+                  style={[styles.balanceBtn, sendingLink && styles.forceBtnDisabled]}
+                  onPress={onSendBalanceLink}
+                  disabled={sendingLink}
+                  activeOpacity={0.85}
+                >
+                  {sendingLink ? (
+                    <ActivityIndicator size="small" color="#fff" />
+                  ) : (
+                    <Text style={styles.forceBtnText}>Send payment link</Text>
+                  )}
+                </TouchableOpacity>
+              </View>
+            )}
 
             <Section title="Appointment">
               <Row label="Service" value={detail.service_booked} />
@@ -432,5 +481,24 @@ const createStyles = (colors: AppColors) => StyleSheet.create({
     paddingVertical: spacing.md,
   },
   forceBtnDisabled: { opacity: 0.6 },
+  balanceCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    padding: spacing.md,
+    borderWidth: 1,
+    borderColor: colors.bookanizerOrange,
+    marginBottom: spacing.lg,
+    gap: spacing.sm,
+  },
+  balanceTitle: { fontSize: fontSize.md, fontWeight: '700', color: colors.textPrimary },
+  balanceText: { fontSize: fontSize.sm, color: colors.textSecondary, lineHeight: 20 },
+  balanceBtn: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.bookanizerOrange,
+    borderRadius: radius.md,
+    paddingVertical: spacing.sm + 2,
+    marginTop: spacing.xs,
+  },
   forceBtnText: { color: '#fff', fontSize: fontSize.md, fontWeight: '700' },
 });

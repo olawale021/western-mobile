@@ -12,6 +12,7 @@ interface AuthContextType {
   role: AdminRole | null;
   isSuperAdmin: boolean;
   isSupportAdmin: boolean;
+  isProductAdmin: boolean;
   isLoading: boolean;
   authError: string | null;
   isAuthenticating: boolean;
@@ -40,6 +41,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   const role = admin?.role ?? null;
   const isSuperAdmin = role === 'super_admin';
   const isSupportAdmin = role === 'support_admin';
+  const isProductAdmin = role === 'product_admin';
 
   useEffect(() => {
     if (!hasInitialized) {
@@ -170,6 +172,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     role,
     isSuperAdmin,
     isSupportAdmin,
+    isProductAdmin,
     isLoading,
     authError,
     isAuthenticating,

@@ -11,7 +11,6 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { adminApi } from '../../services/api';
@@ -25,10 +24,21 @@ import { useAuth } from '../../contexts/AuthContext';
 
 // 'chats' = the Bookanizer assistant's conversations with linked beauticians.
 // 'leads' = numbers dms is handling. Separate tabs so the two never blur together.
-type Tab = 'links' | 'chats' | 'leads' | 'broadcast';
+// 'not_opted_in' = vendors with no vendor_whatsapp_links row at all.
+type Tab = 'links' | 'not_opted_in' | 'chats' | 'leads' | 'broadcast';
+type BroadcastAudience = 'all' | 'active_only' | 'clients';
+const AUDIENCE_CHIPS: [BroadcastAudience, string][] = [['all', 'All linked'], ['active_only', 'Active 30d'], ['clients', 'All clients']];
+const AUDIENCE_LABEL: Record<BroadcastAudience, string> = { all: 'all linked vendors', active_only: 'vendors active 30d', clients: 'all clients' };
 
 const fmtDate = (s: string | null) =>
   s ? new Date(s).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }) : '—';
+
+const REASON_LABEL: Record<string, string> = {
+  no_phone: 'No phone on file',
+  invalid_format: 'Invalid phone number',
+  questionable_format: 'Needs manual review',
+  not_yet_linked: 'Has phone, not linked yet',
+};
 
 export default function WhatsappAdminScreen() {
   const { colors } = useTheme();
@@ -46,13 +56,17 @@ export default function WhatsappAdminScreen() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('linked');
   const [failedOnly, setFailedOnly] = useState(false);
+  const [notOptedIn, setNotOptedIn] = useState<any[]>([]);
+  const [reasonFilter, setReasonFilter] = useState('all');
   const [busy, setBusy] = useState<string | null>(null);
   const [selectedMsg, setSelectedMsg] = useState<any | null>(null);
 
   const [bcMessage, setBcMessage] = useState('');
-  const [bcAudience, setBcAudience] = useState<'all' | 'active_only'>('all');
+  const [bcAudience, setBcAudience] = useState<BroadcastAudience>('all');
   const [bcCount, setBcCount] = useState<number | null>(null);
+  const bcRecipientNoun = bcAudience === 'clients' ? 'clients' : 'vendors';
   const [bcSending, setBcSending] = useState(false);
+  const [bcHistory, setBcHistory] = useState<any[]>([]);
 
   const load = useCallback(async () => {
     try {
@@ -61,6 +75,9 @@ export default function WhatsappAdminScreen() {
       if (tab === 'links') {
         const r = await adminApi.getAdminWhatsappLinks({ status: statusFilter, ...(search ? { search } : {}) });
         if (r.success) setLinks(r.data || []);
+      } else if (tab === 'not_opted_in') {
+        const r = await adminApi.getAdminWhatsappNotOptedIn({ reason: reasonFilter, ...(search ? { search } : {}) });
+        if (r.success) setNotOptedIn(r.data || []);
       } else if (tab === 'chats' || tab === 'leads') {
         if (openConvo) {
           const r = await adminApi.getAdminWhatsappMessages({ phone: openConvo.wa_phone_raw });
@@ -76,12 +93,14 @@ export default function WhatsappAdminScreen() {
       } else if (tab === 'broadcast') {
         const r = await adminApi.getWhatsappBroadcastAudience(bcAudience);
         if (r.success && r.data) setBcCount(r.data.count);
+        const h = await adminApi.getWhatsappBroadcastHistory();
+        if (h.success) setBcHistory(h.data || []);
       }
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [tab, statusFilter, search, failedOnly, bcAudience, openConvo]);
+  }, [tab, statusFilter, search, failedOnly, bcAudience, openConvo, reasonFilter]);
 
   useEffect(() => { setLoading(true); load(); }, [load]);
   // Switching tabs must not keep a thread from the other inbox open.
@@ -115,29 +134,47 @@ export default function WhatsappAdminScreen() {
     router.push({ pathname: '/(bookanizer)/beauticians/[id]', params: { id: vendorId } });
   };
 
+  // WhatsApp template variables reject newlines/tabs and 4+ consecutive
+  // spaces (Meta error 132018) — the template's static text can have line
+  // breaks, but this fill-in can't. Catch it before the send loop.
+  const bcLineBreakError = /[\n\t]/.test(bcMessage) ? 'Remove line breaks — write it as one paragraph.'
+    : / {5,}/.test(bcMessage) ? 'Remove runs of more than 4 spaces.'
+    : null;
+
   const doBroadcast = () => {
-    if (!bcMessage.trim()) return;
-    Alert.alert('Send broadcast', `Send this to ${bcCount ?? '?'} vendors on WhatsApp?`, [
+    if (!bcMessage.trim() || bcLineBreakError) return;
+    Alert.alert('Send broadcast', `Send this to ${bcCount ?? '?'} ${bcRecipientNoun} on WhatsApp?`, [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Send', onPress: async () => {
           setBcSending(true);
-          const r = await adminApi.sendWhatsappBroadcast(bcMessage, bcAudience);
-          setBcSending(false);
-          Alert.alert(r.success ? 'Broadcast sent' : 'Failed', r.message || '');
-          if (r.success) setBcMessage('');
+          try {
+            // A full broadcast can take minutes (throttled sends to every
+            // recipient) — long enough to hit a client/gateway timeout on
+            // this one request even though the server keeps working and
+            // finishes the batch regardless. Without this catch, that throw
+            // left the button stuck on "Sending…" forever.
+            const r = await adminApi.sendWhatsappBroadcast(bcMessage, bcAudience);
+            Alert.alert(r.success ? 'Broadcast sent' : 'Failed', r.message || '');
+            if (r.success) setBcMessage('');
+            load();
+          } catch {
+            Alert.alert('Lost connection', 'The broadcast may still be running on the server. Check Beautician chats for delivery status before resending.');
+          } finally {
+            setBcSending(false);
+          }
         },
       },
     ]);
   };
 
   const tabs: [Tab, string][] = useMemo(
-    () => [['links', 'Linked'], ['chats', 'Beautician chats'], ['leads', 'dms leads'], ...(isSuperAdmin ? [['broadcast', 'Broadcast'] as [Tab, string]] : [])],
+    () => [['links', 'Linked'], ['not_opted_in', 'Not opted in'], ['chats', 'Beautician chats'], ['leads', 'dms leads'], ...(isSuperAdmin ? [['broadcast', 'Broadcast'] as [Tab, string]] : [])],
     [isSuperAdmin],
   );
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
+    <View style={styles.container}>
       <AdminHeader />
       <ScrollView
         contentContainerStyle={styles.scroll}
@@ -146,21 +183,26 @@ export default function WhatsappAdminScreen() {
         <Text style={styles.title}>WhatsApp Assistant</Text>
 
         {stats && (
-          <View style={styles.statsGrid}>
-            <StatGridCard label="Linked" value={stats.linked} />
-            <StatGridCard label="Opted in" value={stats.optedIn} />
-            <StatGridCard label="Not on WA" value={stats.notOnWhatsapp} />
-            <StatGridCard label="Failed 7d" value={stats.failed7d} />
-          </View>
+          <>
+            <View style={styles.statsGrid}>
+              <StatGridCard label="Linked" value={stats.linked} />
+              <StatGridCard label="Opted in" value={stats.optedIn} />
+              <StatGridCard label="Not on WA" value={stats.notOnWhatsapp} />
+            </View>
+            <View style={styles.statsGrid}>
+              <StatGridCard label="Not opted in" value={stats.notOptedIn} />
+              <StatGridCard label="Failed 7d" value={stats.failed7d} />
+            </View>
+          </>
         )}
 
-        <View style={styles.tabRow}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.tabRowScroll} contentContainerStyle={styles.tabRow}>
           {tabs.map(([key, label]) => (
             <TouchableOpacity key={key} onPress={() => { setTab(key); setLoading(true); }} style={[styles.tab, tab === key && styles.tabActive]}>
               <Text style={[styles.tabText, tab === key && styles.tabTextActive]}>{label}</Text>
             </TouchableOpacity>
           ))}
-        </View>
+        </ScrollView>
 
         {loading ? (
           <ActivityIndicator color={colors.bookanizerOrange} style={{ marginTop: spacing.xl }} />
@@ -177,7 +219,7 @@ export default function WhatsappAdminScreen() {
             <View style={styles.chipRow}>
               {['linked', 'revoked', 'not_on_whatsapp', 'all'].map((s) => (
                 <TouchableOpacity key={s} onPress={() => { setStatusFilter(s); setLoading(true); }} style={[styles.chip, statusFilter === s && styles.chipActive]}>
-                  <Text style={[styles.chipText, statusFilter === s && styles.chipTextActive]}>{s.replace('_', ' ')}</Text>
+                  <Text style={[styles.chipText, statusFilter === s && styles.chipTextActive]}>{s.replace(/_/g, ' ')}</Text>
                 </TouchableOpacity>
               ))}
             </View>
@@ -200,6 +242,41 @@ export default function WhatsappAdminScreen() {
                     </TouchableOpacity>
                   )}
                 </View>
+              </View>
+            ))}
+          </>
+        ) : tab === 'not_opted_in' ? (
+          <>
+            <TextInput
+              value={search}
+              onChangeText={setSearch}
+              placeholder="Search name, email or phone"
+              placeholderTextColor={colors.textTertiary}
+              style={styles.input}
+              autoCapitalize="none"
+            />
+            <Text style={styles.footnote}>
+              Vendors with no WhatsApp link row — no usable phone on file, or a malformed number that needs a manual fix.
+            </Text>
+            <View style={styles.chipRow}>
+              {['all', 'no_phone', 'invalid_format', 'questionable_format', 'not_yet_linked'].map((r) => (
+                <TouchableOpacity key={r} onPress={() => { setReasonFilter(r); setLoading(true); }} style={[styles.chip, reasonFilter === r && styles.chipActive]}>
+                  <Text style={[styles.chipText, reasonFilter === r && styles.chipTextActive]}>
+                    {r === 'all' ? 'all reasons' : REASON_LABEL[r]}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            {notOptedIn.length === 0 ? (
+              <Text style={styles.empty}>No vendors found.</Text>
+            ) : notOptedIn.map((v) => (
+              <View key={v.vendor_id} style={styles.card}>
+                <TouchableOpacity onPress={() => goToVendor(v.vendor_id)} style={styles.vendorLinkRow} hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}>
+                  <Text style={[styles.cardName, styles.cardNameLink]} numberOfLines={1}>{v.vendor_name}</Text>
+                  <Ionicons name="chevron-forward" size={14} color={colors.bookanizerOrange} />
+                </TouchableOpacity>
+                <Text style={styles.cardSub}>{v.phone_number || 'No phone on file'}</Text>
+                <Text style={styles.cardSub}>{REASON_LABEL[v.reason] || v.reason}</Text>
               </View>
             ))}
           </>
@@ -300,27 +377,60 @@ export default function WhatsappAdminScreen() {
         ) : (
           <View style={styles.card}>
             <View style={styles.chipRow}>
-              {(['all', 'active_only'] as const).map((a) => (
-                <TouchableOpacity key={a} onPress={() => { setBcAudience(a); setLoading(true); }} style={[styles.chip, bcAudience === a && styles.chipActive]}>
-                  <Text style={[styles.chipText, bcAudience === a && styles.chipTextActive]}>{a === 'all' ? 'All linked' : 'Active 30d'}</Text>
+              {AUDIENCE_CHIPS.map(([a, label]) => (
+                <TouchableOpacity key={a} onPress={() => { setBcAudience(a); setBcCount(null); setLoading(true); }} style={[styles.chip, bcAudience === a && styles.chipActive]}>
+                  <Text style={[styles.chipText, bcAudience === a && styles.chipTextActive]}>{label}</Text>
                 </TouchableOpacity>
               ))}
             </View>
+            <Text style={styles.cardSub}>
+              {bcAudience === 'clients'
+                ? 'Sends the client_broadcast template to every client opted in to WhatsApp with a phone on file.'
+                : 'Sends the vendor_broadcast template to linked, opted-in beauticians.'}
+            </Text>
             <Text style={styles.cardSub}>{bcCount !== null ? `${bcCount} recipients` : '…'}</Text>
             <TextInput
               value={bcMessage}
               onChangeText={(t) => setBcMessage(t.slice(0, 900))}
-              placeholder="Message to all beauticians…"
+              placeholder={bcAudience === 'clients' ? 'Message to all clients…' : 'Message to all beauticians…'}
               placeholderTextColor={colors.textTertiary}
               multiline
               style={[styles.input, { height: 120, textAlignVertical: 'top' }]}
             />
             <Text style={styles.cardSub}>{bcMessage.length}/900</Text>
-            <TouchableOpacity onPress={doBroadcast} disabled={bcSending || !bcMessage.trim()} style={[styles.sendBtn, (bcSending || !bcMessage.trim()) && { opacity: 0.5 }]}>
-              <Text style={styles.sendBtnText}>{bcSending ? 'Sending…' : `Send to ${bcCount ?? '…'} vendors`}</Text>
+            {bcLineBreakError ? (
+              <Text style={[styles.cardSub, { color: colors.danger }]}>⚠ {bcLineBreakError}</Text>
+            ) : null}
+            <TouchableOpacity
+              onPress={doBroadcast}
+              disabled={bcSending || !bcMessage.trim() || !!bcLineBreakError}
+              style={[styles.sendBtn, (bcSending || !bcMessage.trim() || !!bcLineBreakError) && { opacity: 0.5 }]}
+            >
+              <Text style={styles.sendBtnText}>{bcSending ? 'Sending…' : `Send to ${bcCount ?? '…'} ${bcRecipientNoun}`}</Text>
             </TouchableOpacity>
           </View>
         )}
+
+        {tab === 'broadcast' ? (
+          <>
+            <Text style={styles.title2}>Broadcast history</Text>
+            {bcHistory.length === 0 ? (
+              <Text style={styles.empty}>No broadcasts sent yet.</Text>
+            ) : bcHistory.map((b) => (
+              <View key={b.id} style={styles.card}>
+                <Text style={styles.cardSub}>
+                  {fmtDate(b.created_at)} · {b.admin_email || 'unknown admin'} · {AUDIENCE_LABEL[b.audience as BroadcastAudience] ?? b.audience}
+                </Text>
+                <Text style={[styles.cardSub, { fontWeight: '700' }]}>
+                  <Text style={{ color: colors.success }}>{b.sent} sent</Text>
+                  {b.failed > 0 ? <Text style={{ color: colors.danger }}> · {b.failed} failed</Text> : null}
+                  <Text> / {b.total}</Text>
+                </Text>
+                <Text style={styles.cardName}>{b.message}</Text>
+              </View>
+            ))}
+          </>
+        ) : null}
       </ScrollView>
 
       {/* Message detail modal */}
@@ -365,7 +475,7 @@ export default function WhatsappAdminScreen() {
           </TouchableOpacity>
         </TouchableOpacity>
       </Modal>
-    </SafeAreaView>
+    </View>
   );
 }
 
@@ -373,8 +483,10 @@ const createStyles = (colors: AppColors) => StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
   scroll: { padding: spacing.lg, paddingBottom: spacing.xxl },
   title: { fontSize: fontSize.xxl, fontWeight: '800', color: colors.textPrimary, marginBottom: spacing.md },
+  title2: { fontSize: fontSize.md, fontWeight: '700', color: colors.textPrimary, marginTop: spacing.lg, marginBottom: spacing.sm },
   statsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginBottom: spacing.md },
-  tabRow: { flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.md },
+  tabRowScroll: { marginBottom: spacing.md },
+  tabRow: { flexDirection: 'row', gap: spacing.sm },
   tab: { paddingVertical: 8, paddingHorizontal: 14, borderRadius: radius.md, backgroundColor: colors.surfaceMuted },
   tabActive: { backgroundColor: colors.bookanizerOrange },
   tabText: { fontSize: fontSize.sm, color: colors.textSecondary, fontWeight: '600' },

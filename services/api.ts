@@ -44,16 +44,25 @@ import {
   RevenuePoint,
   Subscription,
   SubscriptionStats,
+  UserDetail,
   UserGrowthPoint,
   UserRow,
   UserStats,
+  ClientAuditLogEntry,
+  ClientDetailsUpdateResponse,
+  ClientEditableDetails,
+  VendorAuditLogEntry,
   VendorDetail,
+  VendorDetailsUpdateResponse,
+  VendorEditableDetails,
   VendorRow,
   VendorStats,
   VendorStatus,
   WaitlistResponse,
   LogsListResponse,
   LogStats,
+  AuditLogsListResponse,
+  AuditLogStats,
   SecurityDashboard,
   SecurityRange,
   SystemHealth,
@@ -226,6 +235,24 @@ export const adminApi = {
     return response.data;
   },
 
+  // Passwordless login: request emails a link + 6-digit code; the app
+  // verifies with { email, code } and receives the same session payload.
+  async requestMagicLink(email: string): Promise<ApiResponse> {
+    const response = await publicApiClient.post<ApiResponse>(
+      '/admin/auth/magic-link/request',
+      { email }
+    );
+    return response.data;
+  },
+
+  async verifyMagicLink(email: string, code: string): Promise<ApiResponse<AdminLoginResponse>> {
+    const response = await publicApiClient.post<ApiResponse<AdminLoginResponse>>(
+      '/admin/auth/magic-link/verify',
+      { email, code }
+    );
+    return response.data;
+  },
+
   async verifyToken(token: string): Promise<ApiResponse<{ admin: Omit<Admin, 'userType'> }>> {
     const response = await axios.get<ApiResponse<{ admin: Omit<Admin, 'userType'> }>>(
       `${API_BASE_URL}/admin/auth/verify`,
@@ -356,6 +383,12 @@ export const adminApi = {
     return response.data;
   },
 
+  // Guest deposit bookings: (re)send the pay-balance link by email + WhatsApp.
+  async sendBalanceLink(id: string): Promise<ApiResponse<{ last_sent_at: string }>> {
+    const response = await apiClient.post<ApiResponse<{ last_sent_at: string }>>(`/admin/bookings/${id}/balance-link`);
+    return response.data;
+  },
+
   // ----- Reports -----
   async getReports(timeframe: ReportsTimeframe = 'week'): Promise<ApiResponse<ReportsData>> {
     const response = await apiClient.get<ApiResponse<ReportsData>>('/admin/reports', {
@@ -405,7 +438,9 @@ export const adminApi = {
   async sendAdminEmail(payload: {
     subject: string;
     body_html: string;
-    target: 'all' | 'clients' | 'vendors';
+    /** Same vocabulary as push targets: all | clients | vendors | vendors_<segment> | clients_<segment> | specific_vendors */
+    target: string;
+    target_vendor_ids?: string[];
   }): Promise<ApiResponse> {
     const response = await apiClient.post<ApiResponse>('/admin/emails/send', payload);
     return response.data;
@@ -657,9 +692,24 @@ export const adminApi = {
     target_user_id?: string;
     target_user_type?: string;
     target_vendor_ids?: string[];
-  }): Promise<ApiResponse<{ delivered?: number; failed?: number }>> {
-    const response = await apiClient.post<ApiResponse<{ delivered?: number; failed?: number }>>(
+    delivery_channels?: ('push' | 'whatsapp')[];
+  }): Promise<ApiResponse<{ delivered?: number; failed?: number; whatsappSent?: number; whatsappFailed?: number; usersNotified?: number }>> {
+    const response = await apiClient.post<ApiResponse<{ delivered?: number; failed?: number; whatsappSent?: number; whatsappFailed?: number; usersNotified?: number }>>(
       '/admin/notifications/send',
+      data
+    );
+    return response.data;
+  },
+
+  async previewNotificationAudience(data: {
+    target: string;
+    platform?: 'all' | 'ios' | 'android';
+    target_user_id?: string;
+    target_user_type?: string;
+    target_vendor_ids?: string[];
+  }): Promise<ApiResponse<{ pushRecipients: number; whatsappRecipients: number }>> {
+    const response = await apiClient.post<ApiResponse<{ pushRecipients: number; whatsappRecipients: number }>>(
+      '/admin/notifications/preview',
       data
     );
     return response.data;
@@ -886,7 +936,7 @@ export const adminApi = {
 
   async getMostBookedVendors(
     timeframe: string = 'all',
-    limit = 4
+    limit = 5
   ): Promise<ApiResponse<MostBookedVendor[]>> {
     const response = await apiClient.get<ApiResponse<MostBookedVendor[]>>(
       '/admin/vendors/most-booked',
@@ -929,6 +979,31 @@ export const adminApi = {
     return response.data;
   },
 
+  // Edit a beautician's identity/profile fields (super admin only).
+  // Send ONLY the fields that changed — the server diffs and audits each one.
+  async updateVendorDetails(
+    id: string,
+    data: VendorEditableDetails
+  ): Promise<ApiResponse<VendorDetailsUpdateResponse>> {
+    const response = await apiClient.patch<ApiResponse<VendorDetailsUpdateResponse>>(
+      `/admin/vendors/${id}/details`,
+      data
+    );
+    return response.data;
+  },
+
+  // Edit history for one beautician — who changed what, when (super admin only).
+  async getVendorAuditLog(
+    id: string,
+    limit = 50
+  ): Promise<ApiResponse<{ entries: VendorAuditLogEntry[] }>> {
+    const response = await apiClient.get<ApiResponse<{ entries: VendorAuditLogEntry[] }>>(
+      `/admin/vendors/${id}/audit-log`,
+      { params: { limit } }
+    );
+    return response.data;
+  },
+
   async updateVendorStatus(id: string, status: VendorStatus): Promise<ApiResponse> {
     const response = await apiClient.patch<ApiResponse>(`/admin/vendors/${id}/status`, { status });
     return response.data;
@@ -961,6 +1036,14 @@ export const adminApi = {
     const r = await apiClient.get('/admin/whatsapp/links', { params });
     return r.data;
   },
+  async getAdminWhatsappNotOptedIn(params?: { reason?: string; search?: string }): Promise<ApiResponse<any[]>> {
+    const r = await apiClient.get('/admin/whatsapp/not-opted-in', { params });
+    return r.data;
+  },
+  async getWhatsappBroadcastHistory(): Promise<ApiResponse<any[]>> {
+    const r = await apiClient.get('/admin/whatsapp/broadcast/history');
+    return r.data;
+  },
   async getAdminWhatsappConversations(params?: { failed?: boolean; search?: string; source?: string }): Promise<ApiResponse<any[]>> {
     const r = await apiClient.get('/admin/whatsapp/conversations', { params });
     return r.data;
@@ -977,12 +1060,60 @@ export const adminApi = {
     const r = await apiClient.post(`/admin/whatsapp/vendors/${vendorId}/resend-welcome`);
     return r.data;
   },
-  async getWhatsappBroadcastAudience(audience: 'all' | 'active_only'): Promise<ApiResponse<{ count: number }>> {
+  async getWhatsappBroadcastAudience(audience: 'all' | 'active_only' | 'clients'): Promise<ApiResponse<{ count: number }>> {
     const r = await apiClient.get('/admin/whatsapp/broadcast/audience', { params: { audience } });
     return r.data;
   },
-  async sendWhatsappBroadcast(message: string, audience: 'all' | 'active_only'): Promise<ApiResponse<{ total: number; sent: number; failed: number }>> {
+  async sendWhatsappBroadcast(message: string, audience: 'all' | 'active_only' | 'clients'): Promise<ApiResponse<{ total: number; sent: number; failed: number }>> {
     const r = await apiClient.post('/admin/whatsapp/broadcast', { message, audience });
+    return r.data;
+  },
+
+  // ----- Tools > Leads Scraper -----
+  async searchToolsLeads(query: string, maxPages?: number): Promise<ApiResponse<{ query: string; totalFound: number; totalInserted: number; totalSkipped: number; error?: string }>> {
+    const r = await apiClient.post('/admin/tools/leads/search', { query, maxPages });
+    return r.data;
+  },
+  async getToolsLeads(params?: { page?: number; limit?: number; search?: string; contacted?: string; city?: string; service_type?: string }): Promise<ApiResponse<{ leads: any[]; total: number; page: number; limit: number }>> {
+    const r = await apiClient.get('/admin/tools/leads', { params });
+    return r.data;
+  },
+  async updateToolsLead(id: string, updates: { contacted?: boolean; signed_up?: boolean; notes?: string }): Promise<ApiResponse<any>> {
+    const r = await apiClient.patch(`/admin/tools/leads/${id}`, updates);
+    return r.data;
+  },
+  async getToolsPendingRegistrations(): Promise<ApiResponse<{ pending: any[]; escalated: any[]; in_flight: any[]; registered: any[]; warning?: string }>> {
+    const r = await apiClient.get('/admin/tools/leads/pending-registrations');
+    return r.data;
+  },
+  async updateToolsPendingRegistration(leadId: string, action: 'mark_registered' | 'reset_to_human'): Promise<ApiResponse> {
+    const r = await apiClient.post('/admin/tools/leads/pending-registrations', { leadId, action });
+    return r.data;
+  },
+
+  // ----- Tools > WhatsApp Outreach -----
+  async getToolsOutreachStats(): Promise<ApiResponse<{ totalLeads: number; contacted: number; pendingReply: number; linkSent: number; escalated: number; declined: number }>> {
+    const r = await apiClient.get('/admin/tools/whatsapp/stats');
+    return r.data;
+  },
+  async getToolsOutreachTemplates(): Promise<ApiResponse<any[]>> {
+    const r = await apiClient.get('/admin/tools/whatsapp/templates');
+    return r.data;
+  },
+  async sendToolsBulkOutreach(leadIds: string[], templateName?: string, languageCode?: string, message?: string): Promise<ApiResponse<{ sent: number; failed: number; skipped: number }>> {
+    const r = await apiClient.post('/admin/tools/whatsapp/send', { leadIds, templateName, languageCode, message });
+    return r.data;
+  },
+  async getToolsOutreachConversations(params?: { before?: string }): Promise<ApiResponse<any[]> & { nextCursor?: string | null; hasMore?: boolean }> {
+    const r = await apiClient.get('/admin/tools/whatsapp/conversations', { params });
+    return r.data;
+  },
+  async getToolsOutreachMessages(phone: string): Promise<ApiResponse<any[]>> {
+    const r = await apiClient.get('/admin/tools/whatsapp/messages', { params: { phone } });
+    return r.data;
+  },
+  async sendToolsOutreachReply(payload: { phone: string; text?: string; templateName?: string; languageCode?: string; message?: string }): Promise<ApiResponse<{ messageId: string | null }>> {
+    const r = await apiClient.post('/admin/tools/whatsapp/reply', payload);
     return r.data;
   },
 
@@ -1001,8 +1132,35 @@ export const adminApi = {
     return response.data;
   },
 
-  async getUserById(id: string): Promise<ApiResponse<UserRow>> {
-    const response = await apiClient.get<ApiResponse<UserRow>>(`/admin/users/${id}`);
+  // Full client profile + activity (server returns {user, bookings, bookingStats,
+  // totalSpent, favorites, wallet, referralInfo})
+  async getUserById(id: string): Promise<ApiResponse<UserDetail>> {
+    const response = await apiClient.get<ApiResponse<UserDetail>>(`/admin/users/${id}`);
+    return response.data;
+  },
+
+  // Edit a client's profile fields (super/support admin). Send ONLY changed
+  // fields — the server diffs and audits each one; empty string clears to null.
+  async updateClientDetails(
+    clientId: string,
+    data: ClientEditableDetails
+  ): Promise<ApiResponse<ClientDetailsUpdateResponse>> {
+    const response = await apiClient.patch<ApiResponse<ClientDetailsUpdateResponse>>(
+      `/admin/clients/${clientId}/details`,
+      data
+    );
+    return response.data;
+  },
+
+  // Edit history for one client — who changed what, when (super/support admin).
+  async getClientAuditLog(
+    clientId: string,
+    limit = 50
+  ): Promise<ApiResponse<{ entries: ClientAuditLogEntry[] }>> {
+    const response = await apiClient.get<ApiResponse<{ entries: ClientAuditLogEntry[] }>>(
+      `/admin/clients/${clientId}/audit-log`,
+      { params: { limit } }
+    );
     return response.data;
   },
 
@@ -1126,6 +1284,33 @@ export const adminApi = {
     endDate?: string;
   }): Promise<ApiResponse<LogStats>> {
     const response = await apiClient.get<ApiResponse<LogStats>>('/admin/logs/stats', {
+      params,
+    });
+    return response.data;
+  },
+
+  // ----- Audit Logs (client/beautician action trail) -----
+  async getAuditLogs(params?: {
+    actor_type?: string;
+    actor_id?: string;
+    status?: 'success' | 'failed';
+    search?: string;
+    startDate?: string;
+    endDate?: string;
+    page?: number;
+    limit?: number;
+  }): Promise<ApiResponse<AuditLogsListResponse>> {
+    const response = await apiClient.get<ApiResponse<AuditLogsListResponse>>('/admin/audit-logs', {
+      params,
+    });
+    return response.data;
+  },
+
+  async getAuditLogStats(params?: {
+    startDate?: string;
+    endDate?: string;
+  }): Promise<ApiResponse<AuditLogStats>> {
+    const response = await apiClient.get<ApiResponse<AuditLogStats>>('/admin/audit-logs/stats', {
       params,
     });
     return response.data;
