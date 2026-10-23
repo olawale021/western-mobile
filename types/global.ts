@@ -100,6 +100,19 @@ export interface VendorAuditLogEntry {
   created_at: string;
 }
 
+/** Row from GET /admin/spotlight (bookanizer-server services/vendors/spotlight.ts). */
+export interface SpotlightVendor {
+  vendor_id: string;
+  business_name: string;
+  profile_slug: string | null;
+  profile_picture: string | null;
+  cover_image: string | null;
+  location: string | null;
+  is_verified: boolean;
+  spotlight_until: string;
+  spotlight_priority: number;
+}
+
 export interface VendorDetail {
   vendor: {
     vendor_id: string;
@@ -135,6 +148,24 @@ export interface VendorDetail {
   subscription?: any;
   subscriptionTransactions?: any[];
   verification?: any[];
+  /** 'seller' for shop-only "Join Marketplace" accounts. */
+  account_type?: 'beautician' | 'seller';
+  /** Marketplace shop summary; null when the vendor has no shop. */
+  shop?: {
+    shop: {
+      store_name: string;
+      status: string;
+      paused_reason?: string | null;
+      admin_note?: string | null;
+      pickup_enabled?: boolean;
+      delivery_enabled?: boolean;
+      auto_decline_count?: number | null;
+      created_at?: string;
+    };
+    products: { active: number; total: number };
+    orders: { count: number; gmv: number };
+    recent_orders: { order_id: string; order_number: string; status: string; total: number; created_at: string }[];
+  } | null;
   trialStatus?: {
     inTrial: boolean;
     daysRemaining: number;
@@ -474,10 +505,13 @@ export interface BookingDetail {
   promo_code?: string;
   discount_amount?: number;
   date: string;
+  appointment_date?: string;
   time: string;
   start_time?: string;
   end_time?: string;
   duration_minutes?: number;
+  vendor_id?: string;
+  worker_id?: string | null;
   worker_name?: string;
   confirmation_code?: string;
   booking_notes?: string;

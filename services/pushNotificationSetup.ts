@@ -202,6 +202,7 @@ class PushNotificationSetup {
         case 'admin_payment_failed':
         case 'admin_booking_cancelled':
         case 'admin_new_booking':
+        case 'admin_balance_paid':
           if (data.booking_id) {
             router.push(`/(bookanizer)/bookings/${data.booking_id}` as any);
           } else {

@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, StyleSheet, Alert, Image } from 'react-native';
+import { View, Text, StyleSheet, Alert, Image, Modal, Pressable, ScrollView, TouchableOpacity, useWindowDimensions } from 'react-native';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MarketplaceShell, Card, Row, Pill, Chips, Btn, Empty, Pager, SearchBar } from '../../../components/admin/marketplace/MarketplaceShell';
 import { marketplaceAdminApi, naira, boostLabel } from '../../../services/marketplaceAdminApi';
 import { spacing, fontSize, radius } from '../../../constants/theme';
@@ -19,8 +21,14 @@ export default function AdminProductsScreen() {
   const [rows, setRows] = useState<any[] | null>(null);
   const [total, setTotal] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
+  // Opened from a shop on the Shops screen: ?vendor_id=&store=
+  const params = useLocalSearchParams<{ vendor_id?: string; store?: string }>();
+  const [shop, setShop] = useState<{ id: string; name: string } | null>(params.vendor_id ? { id: String(params.vendor_id), name: String(params.store || 'this shop') } : null);
+  const [gallery, setGallery] = useState<{ name: string; images: string[] } | null>(null);
+  const { width } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
 
-  const load = useCallback(async () => { const r = await marketplaceAdminApi.products({ search, status: status === 'all' ? undefined : status, limit: PAGE, offset: (page - 1) * PAGE }); if (r.success && r.data) { setRows(r.data.items); setTotal(r.data.total); } setRefreshing(false); }, [search, status, page]);
+  const load = useCallback(async () => { const r = await marketplaceAdminApi.products({ search, status: status === 'all' ? undefined : status, vendor_id: shop?.id, limit: PAGE, offset: (page - 1) * PAGE }); if (r.success && r.data) { setRows(r.data.items); setTotal(r.data.total); } setRefreshing(false); }, [search, status, page, shop]);
   useEffect(() => { const t = setTimeout(load, 350); return () => clearTimeout(t); }, [load]);
 
   const hide = (p: any) => Alert.prompt ? Alert.prompt('Hide product', `Hide "${p.name}"? Reason (optional):`, async (reason) => { const r = await marketplaceAdminApi.hideProduct(p.product_id, reason || undefined); if (!r.success) Alert.alert('Failed', r.message); else load(); })
@@ -36,12 +44,25 @@ export default function AdminProductsScreen() {
 
   return (
     <MarketplaceShell title="Products" refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }}>
+      {shop ? (
+        <View style={styles.shopChip}>
+          <Text style={styles.shopChipText} numberOfLines={1}>Products from {shop.name}</Text>
+          <TouchableOpacity onPress={() => { setShop(null); setPage(1); router.setParams({ vendor_id: undefined, store: undefined } as any); }} hitSlop={8}>
+            <Text style={styles.shopChipClear}>Show all</Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
       <SearchBar value={search} onChange={(t) => { setSearch(t); setPage(1); }} placeholder="Search products" />
       <Chips options={[{ key: 'all', label: 'All' }, { key: 'boosted', label: 'Featured' }, { key: 'active', label: 'Active' }, { key: 'paused', label: 'Paused' }, { key: 'hidden', label: 'Hidden by admin' }]} value={status} onChange={(k) => { setStatus(k); setPage(1); }} />
       {!rows ? <Empty text="" loading /> : rows.length === 0 ? <Empty text="No products match" /> : rows.map((p) => (
         <Card key={p.product_id}>
           <View style={styles.head}>
-            {p.cover_image ? <Image source={{ uri: p.cover_image }} style={styles.thumb} /> : <View style={styles.thumb} />}
+            {p.cover_image ? (
+              <TouchableOpacity onPress={() => setGallery({ name: p.name, images: p.images?.length ? p.images : [p.cover_image] })} activeOpacity={0.8}>
+                <Image source={{ uri: p.cover_image }} style={styles.thumb} />
+                {p.images?.length > 1 ? <View style={styles.countBadge}><Text style={styles.countText}>{p.images.length}</Text></View> : null}
+              </TouchableOpacity>
+            ) : <View style={styles.thumb} />}
             <View style={{ flex: 1 }}><Text style={styles.name}>{p.name}</Text><Text style={styles.muted}>{p.store_name || p.vendor_name} · {p.category_name}</Text></View>
             {p.admin_hidden ? <Pill label="Hidden" tone="danger" /> : p.status === 'active' ? <Pill label="Active" tone="success" /> : <Pill label={p.status} />}
           </View>
@@ -55,13 +76,34 @@ export default function AdminProductsScreen() {
         </Card>
       ))}
       <Pager page={page} pageSize={PAGE} total={total} onChange={setPage} />
+      <Modal visible={!!gallery} transparent animationType="fade" onRequestClose={() => setGallery(null)} statusBarTranslucent>
+        <Pressable style={[styles.viewer, { paddingTop: insets.top + 12, paddingBottom: Math.max(insets.bottom + 12, 24) }]} onPress={() => setGallery(null)}>
+          <Text style={styles.viewerTitle} numberOfLines={1}>{gallery?.name}{gallery && gallery.images.length > 1 ? ` · ${gallery.images.length} photos (swipe)` : ''}</Text>
+          <ScrollView horizontal pagingEnabled showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }}>
+            {(gallery?.images || []).map((src, i) => (
+              <Pressable key={src + i} style={{ width, alignItems: 'center' }}>
+                <Image source={{ uri: src }} style={{ width: width - 32, height: width - 32 }} resizeMode="contain" />
+              </Pressable>
+            ))}
+          </ScrollView>
+          <Text style={styles.viewerHint}>Tap outside to close</Text>
+        </Pressable>
+      </Modal>
     </MarketplaceShell>
   );
 }
 
 const createStyles = (colors: AppColors) => StyleSheet.create({
   head: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  thumb: { width: 44, height: 44, borderRadius: radius.sm, backgroundColor: colors.divider },
+  thumb: { width: 52, height: 52, borderRadius: radius.sm, backgroundColor: colors.divider },
+  countBadge: { position: 'absolute', right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.6)', borderTopLeftRadius: 4, paddingHorizontal: 4 },
+  countText: { color: '#fff', fontSize: 10, fontWeight: '700' },
+  shopChip: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, backgroundColor: colors.brandLight, borderRadius: radius.md, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
+  shopChipText: { flex: 1, color: colors.brandText, fontWeight: '600', fontSize: fontSize.sm },
+  shopChipClear: { color: colors.brandText, fontWeight: '700', fontSize: fontSize.sm },
+  viewer: { flex: 1, backgroundColor: 'rgba(0,0,0,0.92)', justifyContent: 'center', gap: spacing.md },
+  viewerTitle: { color: '#fff', fontSize: fontSize.md, fontWeight: '700', paddingHorizontal: spacing.lg },
+  viewerHint: { color: 'rgba(255,255,255,0.6)', fontSize: 12, textAlign: 'center' },
   name: { fontSize: fontSize.md, fontWeight: '700', color: colors.textPrimary },
   muted: { fontSize: 12, color: colors.textSecondary },
   actions: { flexDirection: 'row', gap: spacing.sm, flexWrap: 'wrap' },

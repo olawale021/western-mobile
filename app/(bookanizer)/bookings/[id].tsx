@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Modal,
+  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -12,10 +14,11 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
-import { adminApi } from '../../../services/api';
+import { adminApi, BookingCompletionPreview, ShortfallHandling } from '../../../services/api';
 import { useAuth } from '../../../contexts/AuthContext';
 import { BookingDetail } from '../../../types/global';
 import { StatusBadge } from '../../../components/admin/StatusBadge';
+import { BookingModifySheet } from '../../../components/admin/BookingModifySheet';
 import { fontSize, radius, spacing } from '../../../constants/theme';
 import type { AppColors } from '../../../constants/themes';
 import { useThemedStyles } from '../../../hooks/useThemedStyles';
@@ -31,7 +34,8 @@ export default function BookingDetailScreen() {
   // just pop within the bookings stack — useless for cross-stack returns —
   // so we honor `returnTo` first.
   const { id, returnTo } = useLocalSearchParams<{ id: string; returnTo?: string }>();
-  const { isSuperAdmin } = useAuth();
+  const { isSuperAdmin, isSupportAdmin } = useAuth();
+  const canModify = isSuperAdmin || isSupportAdmin;
 
   const handleBack = useCallback(() => {
     if (returnTo) {
@@ -48,7 +52,13 @@ export default function BookingDetailScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [completing, setCompleting] = useState(false);
+  // Force-complete preview (same flow as web): what will move, and a shortfall
+  // choice when the client's wallet can't cover the clawback.
+  const [preview, setPreview] = useState<BookingCompletionPreview | null>(null);
+  const [loadingPreview, setLoadingPreview] = useState(false);
+  const [shortfallChoice, setShortfallChoice] = useState<ShortfallHandling | null>(null);
   const [sendingLink, setSendingLink] = useState(false);
+  const [modifyOpen, setModifyOpen] = useState(false);
 
   const load = useCallback(async () => {
     if (!id) return;
@@ -77,43 +87,48 @@ export default function BookingDetailScreen() {
     load();
   };
 
-  // Force-complete confirmed or expired bookings. Super-admin only.
-  const onForceComplete = () => {
+  // Force-complete confirmed / expired / no-show bookings. Super-admin only.
+  // Step 1: load the preview; step 2: confirm (with a shortfall choice if needed).
+  const onForceComplete = async () => {
     if (!id || !detail) return;
-    const isExpiredRefunded =
-      detail.booking_status === 'expired' && detail.payment_status === 'refunded';
-    Alert.alert(
-      'Force Complete Booking',
-      isExpiredRefunded
-        ? 'This marks the booking completed, charges the client again (reverses auto-refund), and pays the vendor. Continue?'
-        : 'This marks the booking as completed and transfers funds to the vendor. Continue?',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Force Complete',
-          style: 'destructive',
-          onPress: async () => {
-            setCompleting(true);
-            try {
-              const res = await adminApi.completeBooking(id);
-              if (res.success) {
-                Alert.alert('Success', 'Booking force-completed successfully.');
-                await load();
-              } else {
-                Alert.alert('Failed', res.message || 'Could not complete the booking.');
-              }
-            } catch (err: any) {
-              Alert.alert(
-                'Failed',
-                err?.response?.data?.message || err?.message || 'Network error'
-              );
-            } finally {
-              setCompleting(false);
-            }
-          },
-        },
-      ]
-    );
+    setLoadingPreview(true);
+    setShortfallChoice(null);
+    try {
+      const res = await adminApi.getCompletionPreview(id);
+      if (res.success && res.data) setPreview(res.data);
+      else Alert.alert('Failed', res.message || 'Could not load the completion preview.');
+    } catch (err: any) {
+      Alert.alert('Failed', err?.response?.data?.message || err?.message || 'Network error');
+    } finally {
+      setLoadingPreview(false);
+    }
+  };
+
+  const closePreview = () => {
+    if (completing) return;
+    setPreview(null);
+    setShortfallChoice(null);
+  };
+
+  const onConfirmForceComplete = async () => {
+    if (!id || !preview) return;
+    if (preview.requiresShortfallDecision && !shortfallChoice) return;
+    setCompleting(true);
+    try {
+      const res = await adminApi.completeBooking(id, shortfallChoice ?? undefined);
+      if (res.success) {
+        setPreview(null);
+        setShortfallChoice(null);
+        Alert.alert('Success', 'Booking force-completed successfully.');
+        await load();
+      } else {
+        Alert.alert('Failed', res.message || 'Could not complete the booking.');
+      }
+    } catch (err: any) {
+      Alert.alert('Failed', err?.response?.data?.message || err?.message || 'Network error');
+    } finally {
+      setCompleting(false);
+    }
   };
 
   // Guest deposit bookings: the beautician can't complete until the balance
@@ -141,6 +156,8 @@ export default function BookingDetailScreen() {
     }
   };
 
+  const naira = (n?: number) => `₦${Number(n || 0).toLocaleString()}`;
+
   const fmtAmount = (n?: number | null) =>
     n === undefined || n === null ? '—' : `₦${Number(n).toLocaleString()}`;
 
@@ -162,7 +179,12 @@ export default function BookingDetailScreen() {
   const showForceComplete =
     isSuperAdmin &&
     !!detail &&
-    (detail.booking_status === 'confirmed' || detail.booking_status === 'expired');
+    ['confirmed', 'expired', 'no_show'].includes(String(detail.booking_status).toLowerCase());
+
+  const showModify =
+    canModify &&
+    !!detail &&
+    ['pending', 'confirmed', 'expired', 'no_show'].includes(String(detail.booking_status).toLowerCase());
 
   return (
     <View style={styles.container}>
@@ -171,7 +193,13 @@ export default function BookingDetailScreen() {
           <Ionicons name="chevron-back" size={24} color={colors.textPrimary} />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Booking Details</Text>
-        <View style={{ width: 40 }} />
+        {showModify ? (
+          <TouchableOpacity onPress={() => setModifyOpen(true)} style={styles.backBtn} hitSlop={8}>
+            <Ionicons name="create-outline" size={22} color={colors.bookanizerOrange} />
+          </TouchableOpacity>
+        ) : (
+          <View style={{ width: 40 }} />
+        )}
       </View>
 
       {loading && !detail ? (
@@ -336,15 +364,30 @@ export default function BookingDetailScreen() {
             )}
           </ScrollView>
 
+          {showModify && !showForceComplete && (
+            <View style={[styles.footer, { paddingBottom: spacing.lg + insets.bottom }]}>
+              <TouchableOpacity style={[styles.modifyBtn, { flex: 1 }]} onPress={() => setModifyOpen(true)} activeOpacity={0.85}>
+                <Ionicons name="create-outline" size={18} color={colors.bookanizerOrange} />
+                <Text style={styles.modifyBtnText}>Modify booking</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
           {showForceComplete && (
             <View style={[styles.footer, { paddingBottom: spacing.lg + insets.bottom }]}>
+              {showModify && (
+                <TouchableOpacity style={styles.modifyBtn} onPress={() => setModifyOpen(true)} activeOpacity={0.85}>
+                  <Ionicons name="create-outline" size={18} color={colors.bookanizerOrange} />
+                  <Text style={styles.modifyBtnText}>Modify</Text>
+                </TouchableOpacity>
+              )}
               <TouchableOpacity
-                style={[styles.forceBtn, completing && styles.forceBtnDisabled]}
+                style={[styles.forceBtn, { flex: 1 }, (completing || loadingPreview) && styles.forceBtnDisabled]}
                 onPress={onForceComplete}
-                disabled={completing}
+                disabled={completing || loadingPreview}
                 activeOpacity={0.85}
               >
-                {completing ? (
+                {loadingPreview ? (
                   <ActivityIndicator size="small" color="#fff" />
                 ) : (
                   <>
@@ -355,6 +398,95 @@ export default function BookingDetailScreen() {
               </TouchableOpacity>
             </View>
           )}
+
+          {detail && (
+            <BookingModifySheet
+              visible={modifyOpen}
+              booking={detail}
+              onClose={() => setModifyOpen(false)}
+              onUpdated={(next) => { setDetail(next); setModifyOpen(false); }}
+            />
+          )}
+
+          <Modal visible={!!preview} transparent animationType="slide" onRequestClose={closePreview}>
+            <View style={styles.sheetOverlay}>
+              <Pressable style={StyleSheet.absoluteFill} onPress={closePreview} />
+              <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom + 12, spacing.lg) }]}>
+                <Text style={styles.sheetTitle}>Force Complete — preview</Text>
+                {preview && (
+                  <ScrollView style={{ maxHeight: 420 }} contentContainerStyle={{ gap: spacing.sm }}>
+                    {!preview.isCorrectionCase ? (
+                      <Text style={styles.sheetText}>
+                        This will complete the booking and release <Text style={styles.sheetStrong}>{naira(preview.vendorCredit)}</Text> to the vendor.
+                      </Text>
+                    ) : (
+                      <>
+                        <Text style={styles.sheetText}>
+                          This booking was settled as {detail?.booking_status} — the vendor was underpaid and the client was refunded. Correcting:
+                        </Text>
+                        <View style={styles.previewGrid}>
+                          <View style={styles.previewCell}>
+                            <Text style={styles.previewLabel}>Credit vendor</Text>
+                            <Text style={[styles.previewValue, { color: colors.success }]}>+{naira(preview.vendorCredit)}</Text>
+                          </View>
+                          <View style={styles.previewCell}>
+                            <Text style={styles.previewLabel}>Claw back from client</Text>
+                            <Text style={[styles.previewValue, { color: colors.danger }]}>-{naira(preview.clientClawback)}</Text>
+                          </View>
+                        </View>
+                        <Text style={styles.previewHint}>Client&apos;s current wallet balance: {naira(preview.clientBalance)}</Text>
+
+                        {preview.requiresShortfallDecision && (
+                          <View style={styles.shortfallBox}>
+                            <Text style={styles.shortfallTitle}>
+                              ⚠ Shortfall: the client&apos;s balance can&apos;t cover the full {naira(preview.shortfall)} clawback. Choose how to handle it:
+                            </Text>
+                            {([
+                              ['force_negative', 'Force negative', 'Debit the full amount; wallet goes negative (client owes the rest)'],
+                              ['cap_at_available', 'Cap at available', `Only debit what's there (${naira(preview.clientBalance)}), absorb the rest`],
+                              ['skip_client', 'Skip client entirely', 'Only fix the vendor side; leave the client wallet untouched'],
+                            ] as [ShortfallHandling, string, string][]).map(([key, title, body]) => (
+                              <TouchableOpacity key={key} style={styles.radioRow} onPress={() => setShortfallChoice(key)} activeOpacity={0.7}>
+                                <Ionicons
+                                  name={shortfallChoice === key ? 'radio-button-on' : 'radio-button-off'}
+                                  size={20}
+                                  color={shortfallChoice === key ? colors.bookanizerOrange : colors.textSecondary}
+                                />
+                                <Text style={styles.radioText}><Text style={styles.sheetStrong}>{title}</Text> — {body}</Text>
+                              </TouchableOpacity>
+                            ))}
+                            {!!preview.recentClientTransactions?.length && (
+                              <View style={styles.recentBox}>
+                                <Text style={styles.previewLabel}>Client&apos;s recent wallet activity:</Text>
+                                {preview.recentClientTransactions.map((t, i) => (
+                                  <Text key={i} style={styles.previewHint}>
+                                    {new Date(t.created_at).toLocaleDateString()} · {t.transaction_type} {naira(t.amount)} — {t.description}
+                                  </Text>
+                                ))}
+                              </View>
+                            )}
+                          </View>
+                        )}
+                      </>
+                    )}
+                  </ScrollView>
+                )}
+                <View style={styles.sheetActions}>
+                  <TouchableOpacity
+                    style={[styles.forceBtn, { flex: 1 }, (completing || (!!preview?.requiresShortfallDecision && !shortfallChoice)) && styles.forceBtnDisabled]}
+                    onPress={onConfirmForceComplete}
+                    disabled={completing || (!!preview?.requiresShortfallDecision && !shortfallChoice)}
+                    activeOpacity={0.85}
+                  >
+                    {completing ? <ActivityIndicator size="small" color="#fff" /> : <Text style={styles.forceBtnText}>Confirm & Apply</Text>}
+                  </TouchableOpacity>
+                  <TouchableOpacity style={styles.cancelBtn} onPress={closePreview} disabled={completing} activeOpacity={0.85}>
+                    <Text style={styles.cancelBtnText}>Cancel</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            </View>
+          </Modal>
         </>
       )}
     </View>
@@ -465,12 +597,27 @@ const createStyles = (colors: AppColors) => StyleSheet.create({
   kvValue: { flex: 1, fontSize: fontSize.sm, color: colors.textPrimary, fontWeight: '500' },
   discountValue: { color: colors.success },
   footer: {
+    flexDirection: 'row',
+    gap: spacing.sm,
     padding: spacing.lg,
     paddingTop: spacing.md,
     backgroundColor: colors.surface,
     borderTopWidth: 1,
     borderTopColor: colors.border,
   },
+  modifyBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.xs,
+    borderWidth: 1,
+    borderColor: colors.bookanizerOrange,
+    borderRadius: radius.md,
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.lg,
+    backgroundColor: colors.surface,
+  },
+  modifyBtnText: { color: colors.bookanizerOrange, fontSize: fontSize.md, fontWeight: '700' },
   forceBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -481,6 +628,30 @@ const createStyles = (colors: AppColors) => StyleSheet.create({
     paddingVertical: spacing.md,
   },
   forceBtnDisabled: { opacity: 0.6 },
+  sheetOverlay: { flex: 1, backgroundColor: colors.overlay, justifyContent: 'flex-end' },
+  sheet: {
+    backgroundColor: colors.surface,
+    borderTopLeftRadius: radius.lg,
+    borderTopRightRadius: radius.lg,
+    padding: spacing.lg,
+    gap: spacing.md,
+  },
+  sheetTitle: { fontSize: fontSize.lg, fontWeight: '700', color: colors.textPrimary },
+  sheetText: { fontSize: fontSize.sm, color: colors.textPrimary, lineHeight: 21 },
+  sheetStrong: { fontWeight: '700', color: colors.textPrimary },
+  previewGrid: { flexDirection: 'row', gap: spacing.sm },
+  previewCell: { flex: 1, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, padding: spacing.md, backgroundColor: colors.background },
+  previewLabel: { fontSize: fontSize.xs, color: colors.textSecondary },
+  previewValue: { fontSize: fontSize.lg, fontWeight: '800', marginTop: 2 },
+  previewHint: { fontSize: fontSize.xs, color: colors.textSecondary },
+  shortfallBox: { borderWidth: 1, borderColor: colors.danger, backgroundColor: colors.dangerBg, borderRadius: radius.md, padding: spacing.md, gap: spacing.sm },
+  shortfallTitle: { fontSize: fontSize.sm, fontWeight: '600', color: colors.danger },
+  radioRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
+  radioText: { flex: 1, fontSize: fontSize.sm, color: colors.textPrimary, lineHeight: 20 },
+  recentBox: { borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.sm, gap: 2 },
+  sheetActions: { flexDirection: 'row', gap: spacing.sm },
+  cancelBtn: { borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, paddingHorizontal: spacing.lg, alignItems: 'center', justifyContent: 'center' },
+  cancelBtnText: { fontSize: fontSize.md, fontWeight: '600', color: colors.textPrimary },
   balanceCard: {
     backgroundColor: colors.surface,
     borderRadius: radius.lg,

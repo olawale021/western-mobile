@@ -44,6 +44,8 @@ export const marketplaceAdminApi = {
   resolveDispute: (id: string, body: { resolution: 'release' | 'refund' | 'partial'; note?: string | null; refund_amount?: number }) => call<any>('post', `/disputes/${id}/resolve`, body),
   shops: (q: Query) => call<Paged<any>>('get', '/shops', undefined, q),
   setShopStatus: (vendorId: string, status: 'active' | 'suspended', note?: string | null) => call<any>('post', `/shops/${vendorId}/status`, { status, note: note || null }),
+  /** Verify / unverify the shop owner (incl. shop-only sellers). Super admin only. */
+  setShopVerified: (vendorId: string, verified: boolean, note?: string | null) => call<any>('post', `/shops/${vendorId}/verify`, { verified, note: note || null }),
 };
 
 export const naira = (n: number | string | null | undefined) => `₦${Number(n || 0).toLocaleString('en-NG', { maximumFractionDigits: 0 })}`;

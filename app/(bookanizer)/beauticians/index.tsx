@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { router } from 'expo-router';
 import { adminApi } from '../../../services/api';
 import {
   MostBookedService,
@@ -27,6 +28,8 @@ import { MostBookedVendorsList } from '../../../components/admin/MostBookedVendo
 import { MostBookedServicesChart } from '../../../components/admin/MostBookedServicesChart';
 import { UserGrowthChart } from '../../../components/admin/UserGrowthChart';
 import { BeauticiansTable } from '../../../components/admin/BeauticiansTable';
+import { AddBeauticianModal } from '../../../components/admin/AddBeauticianModal';
+import { useAuth } from '../../../contexts/AuthContext';
 import { fontSize, radius, spacing } from '../../../constants/theme';
 import type { AppColors } from '../../../constants/themes';
 import { useThemedStyles } from '../../../hooks/useThemedStyles';
@@ -173,10 +176,13 @@ export default function BeauticiansIndexScreen() {
     load();
   };
 
+  const { isSuperAdmin } = useAuth();
+  const [showAdd, setShowAdd] = useState(false);
   const handleAddBeautician = () => {
+    if (isSuperAdmin) { setShowAdd(true); return; }
     Alert.alert(
       'Add Beautician',
-      'Beauticians sign up themselves through the Bookanizer mobile app. Once they register, they will appear here for verification and approval.',
+      'Only super admins can create beautician accounts. Beauticians can also sign up themselves in the Bookanizer app.',
       [{ text: 'OK' }]
     );
   };
@@ -190,6 +196,11 @@ export default function BeauticiansIndexScreen() {
   return (
     <View style={styles.container}>
       <AdminHeader />
+      <AddBeauticianModal
+        visible={showAdd}
+        onClose={() => setShowAdd(false)}
+        onCreated={(id) => router.push({ pathname: '/(bookanizer)/beauticians/[id]', params: { id } })}
+      />
       <ScrollView
         ref={scrollRef}
         contentContainerStyle={styles.scroll}

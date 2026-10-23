@@ -7,6 +7,7 @@ export default function BeauticiansStack() {
       <Stack.Screen name="index" />
       <Stack.Screen name="[id]" />
       <Stack.Screen name="subscriptions" />
+      <Stack.Screen name="spotlight" />
     </Stack>
   );
 }

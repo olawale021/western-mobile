@@ -66,7 +66,42 @@ import {
   SecurityDashboard,
   SecurityRange,
   SystemHealth,
+  SpotlightVendor,
 } from '../types/global';
+
+export type AdminServiceMode = 'in_store' | 'home' | 'both';
+export interface AdminServiceCategory { id: number; name: string }
+export interface AdminVendorService {
+  id: number;
+  title: string;
+  description: string | null;
+  price: number;
+  discount: number | null;
+  duration: number;
+  is_available: boolean;
+  category_id: number;
+  service_mode?: AdminServiceMode;
+  aftercare_instructions?: string | null;
+  rebook_reminder_days?: number | null;
+  allow_quantity?: boolean;
+  quantity_unit?: string | null;
+  max_quantity?: number;
+  service_categories?: AdminServiceCategory | null;
+}
+export interface AdminVendorServiceInput {
+  category_id: number;
+  title: string;
+  description: string;
+  price: number;
+  discount: number;
+  duration: number;
+  service_mode: AdminServiceMode;
+  aftercare_instructions: string | null;
+  rebook_reminder_days: number | null;
+  allow_quantity: boolean;
+  quantity_unit: string | null;
+  max_quantity: number;
+}
 
 // Simple auth event system for logout events (mirror of bookanizer-mobile)
 type AuthEventCallback = () => void;
@@ -87,6 +122,77 @@ export const authEvents = {
 };
 
 const API_BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL || 'http://localhost:3000/api';
+
+
+export type ShortfallHandling = 'force_negative' | 'cap_at_available' | 'skip_client';
+
+/** GET /admin/bookings/:id/completion-preview */
+export interface BookingCompletionPreview {
+  isCorrectionCase: boolean;
+  vendorCredit: number;
+  clientClawback?: number;
+  clientBalance?: number;
+  shortfall?: number;
+  requiresShortfallDecision?: boolean;
+  recentClientTransactions?: { transaction_type: string; amount: number; description: string; created_at: string }[];
+}
+
+// ----- Bookanizer Points (BP) rewards — /admin/rewards/* -----
+export interface RewardsMilestone { bookings: number; points: number }
+export interface RewardsSettings {
+  enabled: boolean;
+  client_earn_percent: number;
+  milestones: RewardsMilestone[];
+  milestone_repeat: { every: number; points_step: number } | null;
+  milestones_count_from: string | null;
+  client_spend_bookings: boolean;
+  client_spend_shop: boolean;
+  vendor_withdraw: boolean;
+  vendor_subscription: boolean;
+  client_signup_bonus: number;
+  vendor_signup_bonus: number;
+  referrer_bonus: number;
+  referee_bonus: number;
+}
+export interface RewardsSummary {
+  outstanding: { clients: number; beauticians: number; total: number };
+  last_30_days_by_type: Record<string, number>;
+}
+export type RewardsUserType = 'client' | 'vendor';
+export interface RewardsTransaction {
+  transaction_id: string;
+  user_type: RewardsUserType;
+  client_id?: string | null;
+  vendor_id?: string | null;
+  user_name?: string | null;
+  user_email?: string | null;
+  transaction_type: string;
+  points: number;
+  balance_after: number | null;
+  description?: string | null;
+  created_at: string;
+  [key: string]: any;
+}
+export interface RewardsTransactionsPage { items: RewardsTransaction[]; total: number; limit: number; offset: number }
+export interface RewardsBeautician {
+  vendor_id: string;
+  business_name: string;
+  email: string;
+  points: number;
+  history_counted: boolean;
+  history_counted_at?: string | null;
+  qualifying_bookings_all_time: number;
+  qualifying_bookings_counted: number;
+}
+export interface RewardsBackfillRow {
+  vendor_id: string;
+  business_name: string;
+  already_backfilled: boolean;
+  history_bookings: number;
+  milestones: number[];
+  points: number;
+}
+export interface RewardsBackfillResult { dry_run: boolean; beauticians: number; total_points: number; rows: RewardsBackfillRow[] }
 
 export const apiClient = axios.create({
   baseURL: API_BASE_URL,
@@ -377,15 +483,56 @@ export const adminApi = {
     return response.data;
   },
 
-  // Force-complete a confirmed booking (super admin only). Transfers funds to the vendor.
-  async completeBooking(id: string): Promise<ApiResponse> {
-    const response = await apiClient.patch<ApiResponse>(`/admin/bookings/${id}/complete`);
+  // What force-complete will do (vendor credit, client clawback, shortfall) — same as web.
+  async getCompletionPreview(id: string): Promise<ApiResponse<BookingCompletionPreview>> {
+    const response = await apiClient.get<ApiResponse<BookingCompletionPreview>>(`/admin/bookings/${id}/completion-preview`);
+    return response.data;
+  },
+
+  // Force-complete a booking (super admin only). Transfers funds to the vendor.
+  // When the client can't cover the clawback, the server requires a shortfall choice.
+  async completeBooking(id: string, shortfallHandling?: ShortfallHandling): Promise<ApiResponse> {
+    const response = await apiClient.patch<ApiResponse>(
+      `/admin/bookings/${id}/complete`,
+      shortfallHandling ? { shortfallHandling } : {}
+    );
     return response.data;
   },
 
   // Guest deposit bookings: (re)send the pay-balance link by email + WhatsApp.
   async sendBalanceLink(id: string): Promise<ApiResponse<{ last_sent_at: string }>> {
     const response = await apiClient.post<ApiResponse<{ last_sent_at: string }>>(`/admin/bookings/${id}/balance-link`);
+    return response.data;
+  },
+
+  async getBookingTeam(id: string): Promise<ApiResponse<Array<{ worker_id: string; full_name: string; status: string; is_available?: boolean }>>> {
+    const response = await apiClient.get<ApiResponse<Array<{ worker_id: string; full_name: string; status: string; is_available?: boolean }>>>(`/admin/bookings/${id}/team`);
+    return response.data;
+  },
+
+  async modifyBooking(
+    id: string,
+    patch: {
+      appointment_date?: string;
+      appointment_time?: string;
+      worker_id?: string | null;
+      booking_notes?: string | null;
+      service_address?: string | null;
+      reason?: string;
+    },
+  ): Promise<ApiResponse<BookingDetail>> {
+    const response = await apiClient.patch<ApiResponse<BookingDetail>>(`/admin/bookings/${id}`, patch);
+    return response.data;
+  },
+
+  async cancelBooking(
+    id: string,
+    reason: string,
+  ): Promise<ApiResponse<{ booking: BookingDetail; refund_processed: boolean; refund_amount: number }>> {
+    const response = await apiClient.patch<ApiResponse<{ booking: BookingDetail; refund_processed: boolean; refund_amount: number }>>(
+      `/admin/bookings/${id}/cancel`,
+      { reason },
+    );
     return response.data;
   },
 
@@ -419,6 +566,61 @@ export const adminApi = {
       '/admin/referrals/special-codes',
       payload
     );
+    return response.data;
+  },
+
+  // ----- Rewards (Bookanizer Points) -----
+  async getRewardsSettings(): Promise<ApiResponse<RewardsSettings>> {
+    const response = await apiClient.get<ApiResponse<RewardsSettings>>('/admin/rewards/settings');
+    return response.data;
+  },
+
+  // Super admin. Any subset of settings; 400 → { message, errors[] } (thrown by axios).
+  async updateRewardsSettings(payload: Partial<RewardsSettings>): Promise<ApiResponse<RewardsSettings>> {
+    const response = await apiClient.put<ApiResponse<RewardsSettings>>('/admin/rewards/settings', payload);
+    return response.data;
+  },
+
+  async getRewardsSummary(): Promise<ApiResponse<RewardsSummary>> {
+    const response = await apiClient.get<ApiResponse<RewardsSummary>>('/admin/rewards/summary');
+    return response.data;
+  },
+
+  async getRewardsTransactions(params?: {
+    user_type?: RewardsUserType;
+    user_id?: string;
+    type?: string;
+    limit?: number;
+    offset?: number;
+  }): Promise<ApiResponse<RewardsTransactionsPage>> {
+    const response = await apiClient.get<ApiResponse<RewardsTransactionsPage>>('/admin/rewards/transactions', { params });
+    return response.data;
+  },
+
+  // Super admin. points is a non-zero whole number (negative removes).
+  async adjustRewardsPoints(payload: {
+    user_type: RewardsUserType;
+    user_id: string;
+    points: number;
+    reason: string;
+  }): Promise<ApiResponse<{ balance_after: number; transaction_id?: string }>> {
+    const response = await apiClient.post<ApiResponse<{ balance_after: number; transaction_id?: string }>>('/admin/rewards/adjust', payload);
+    return response.data;
+  },
+
+  async searchRewardsBeauticians(search?: string): Promise<ApiResponse<{ items: RewardsBeautician[] }>> {
+    const response = await apiClient.get<ApiResponse<{ items: RewardsBeautician[] }>>('/admin/rewards/beauticians', {
+      params: search ? { search } : undefined,
+    });
+    return response.data;
+  },
+
+  // Super admin. dry_run defaults to true on the server (preview only).
+  async backfillRewardsMilestones(vendorIds: string[], dryRun = true): Promise<ApiResponse<RewardsBackfillResult>> {
+    const response = await apiClient.post<ApiResponse<RewardsBackfillResult>>('/admin/rewards/backfill-milestones', {
+      vendor_ids: vendorIds,
+      dry_run: dryRun,
+    });
     return response.data;
   },
 
@@ -797,11 +999,12 @@ export const adminApi = {
 
   // Live search for users (clients + vendors) by name/email.
   async searchNotificationUsers(
-    q: string
+    q: string,
+    type?: 'all' | 'client' | 'vendor'
   ): Promise<ApiResponse<NotificationUserOption[]>> {
     const response = await apiClient.get<ApiResponse<NotificationUserOption[]>>(
       '/admin/notifications/users',
-      { params: { q } }
+      { params: type ? { q, type } : { q } }
     );
     return response.data;
   },
@@ -918,19 +1121,23 @@ export const adminApi = {
   },
 
   // ----- Vendors (Beauticians) -----
+  // account_type: beautician (server default) | seller (shop-only accounts) | sellers (shop-only + beauticians with a shop) | all
   async getVendors(params?: {
     search?: string;
     location?: string;
     sort?: string;
     timeframe?: string;
     segment?: string;
+    account_type?: 'beautician' | 'seller' | 'sellers' | 'all';
   }): Promise<ApiResponse<VendorRow[]>> {
     const response = await apiClient.get<ApiResponse<VendorRow[]>>('/admin/vendors', { params });
     return response.data;
   },
 
-  async getVendorStats(): Promise<ApiResponse<VendorStats>> {
-    const response = await apiClient.get<ApiResponse<VendorStats>>('/admin/vendors/stats');
+  async getVendorStats(accountType?: 'beautician' | 'seller' | 'sellers' | 'all'): Promise<ApiResponse<VendorStats>> {
+    const response = await apiClient.get<ApiResponse<VendorStats>>('/admin/vendors/stats', {
+      params: accountType ? { account_type: accountType } : undefined,
+    });
     return response.data;
   },
 
@@ -1013,6 +1220,86 @@ export const adminApi = {
     const response = await apiClient.patch<ApiResponse>(`/admin/vendors/${id}/verify`, {
       verified_status: verified,
     });
+    return response.data;
+  },
+
+  // ── Create beautician / logo (admin) ──
+  async createVendorAdmin(data: {
+    business_name: string; first_name?: string; last_name?: string; email: string;
+    phone_number?: string | null; location?: string; password: string; account_type: 'beautician' | 'seller';
+  }): Promise<ApiResponse<{ vendor_id: string; business_name: string }>> {
+    const response = await apiClient.post<ApiResponse<{ vendor_id: string; business_name: string }>>('/admin/vendors', data);
+    return response.data;
+  },
+
+  async uploadVendorLogoAdmin(id: string, uri: string): Promise<ApiResponse<{ profile_picture: string }>> {
+    const ext = (uri.split('.').pop() || 'jpg').toLowerCase().split('?')[0];
+    const form = new FormData();
+    form.append('image', { uri, name: `logo.${ext}`, type: `image/${ext === 'jpg' ? 'jpeg' : ext}` } as any);
+    const response = await apiClient.post<ApiResponse<{ profile_picture: string }>>(`/admin/vendors/${id}/logo`, form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      transformRequest: (d) => d,
+    });
+    return response.data;
+  },
+
+  // ── Beautician services & pricing (super admin) ──
+  async getVendorServicesAdmin(id: string): Promise<ApiResponse<AdminVendorService[]>> {
+    // Server wraps the list: { services: [...] } — unwrap so callers get an array.
+    const response = await apiClient.get<ApiResponse<{ services: AdminVendorService[] }>>(`/admin/vendors/${id}/services`, { params: { include_unavailable: 'true' } });
+    const body = response.data;
+    return { ...body, data: Array.isArray(body.data?.services) ? body.data.services : [] } as ApiResponse<AdminVendorService[]>;
+  },
+
+  // AI copy for the admin service form (same generator the beautician app uses).
+  async generateServiceDescriptionAdmin(context: Record<string, unknown>): Promise<ApiResponse<{ text: string }>> {
+    const response = await apiClient.post<ApiResponse<{ text: string }>>('/admin/ai/generate-description', { type: 'service', context });
+    return response.data;
+  },
+
+  async getVendorServiceCategoriesAdmin(id: string): Promise<ApiResponse<{ global_categories: AdminServiceCategory[]; vendor_categories: AdminServiceCategory[] }>> {
+    const response = await apiClient.get<ApiResponse<{ global_categories: AdminServiceCategory[]; vendor_categories: AdminServiceCategory[] }>>(`/admin/vendors/${id}/service-categories`);
+    return response.data;
+  },
+
+  async createVendorServiceCategoryAdmin(id: string, name: string): Promise<ApiResponse<AdminServiceCategory>> {
+    const response = await apiClient.post<ApiResponse<AdminServiceCategory>>(`/admin/vendors/${id}/service-categories`, { name });
+    return response.data;
+  },
+
+  async createVendorServiceAdmin(id: string, data: AdminVendorServiceInput): Promise<ApiResponse<AdminVendorService>> {
+    const response = await apiClient.post<ApiResponse<AdminVendorService>>(`/admin/vendors/${id}/services`, data);
+    return response.data;
+  },
+
+  async updateVendorServiceAdmin(id: string, serviceId: number, data: AdminVendorServiceInput): Promise<ApiResponse<AdminVendorService>> {
+    const response = await apiClient.put<ApiResponse<AdminVendorService>>(`/admin/vendors/${id}/services/${serviceId}`, data);
+    return response.data;
+  },
+
+  async setVendorServiceAvailabilityAdmin(id: string, serviceId: number, isAvailable: boolean): Promise<ApiResponse<AdminVendorService>> {
+    const response = await apiClient.patch<ApiResponse<AdminVendorService>>(`/admin/vendors/${id}/services/${serviceId}/availability`, { is_available: isAvailable });
+    return response.data;
+  },
+
+  async deleteVendorServiceAdmin(id: string, serviceId: number): Promise<ApiResponse<null>> {
+    const response = await apiClient.delete<ApiResponse<null>>(`/admin/vendors/${id}/services/${serviceId}`);
+    return response.data;
+  },
+
+  // ── Beautician spotlight (client home carousel) ──
+  async getSpotlights(): Promise<ApiResponse<SpotlightVendor[]>> {
+    const response = await apiClient.get<ApiResponse<SpotlightVendor[]>>('/admin/spotlight');
+    return response.data;
+  },
+
+  async spotlightVendor(id: string, until: string, priority = 1): Promise<ApiResponse> {
+    const response = await apiClient.post<ApiResponse>(`/admin/vendors/${id}/spotlight`, { until, priority });
+    return response.data;
+  },
+
+  async unspotlightVendor(id: string): Promise<ApiResponse> {
+    const response = await apiClient.post<ApiResponse>(`/admin/vendors/${id}/unspotlight`, {});
     return response.data;
   },
 

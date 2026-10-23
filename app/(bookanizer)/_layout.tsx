@@ -36,6 +36,7 @@ function BookanizerDrawerNavigator() {
       <Drawer.Screen name="reports" options={{ title: 'Reports/Insights' }} />
       <Drawer.Screen name="website-analytics" options={{ title: 'Website Analytics' }} />
       <Drawer.Screen name="referrals" options={{ title: 'Referrals' }} />
+      <Drawer.Screen name="rewards" options={{ title: 'Rewards' }} />
       <Drawer.Screen name="promotions" options={{ title: 'Promotions' }} />
       <Drawer.Screen name="marketplace" options={{ title: 'Marketplace' }} />
       <Drawer.Screen name="notifications" options={{ title: 'Notifications' }} />

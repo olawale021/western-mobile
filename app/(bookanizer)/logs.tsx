@@ -27,6 +27,7 @@ const CATEGORIES = [
   'auth',
   'booking',
   'payment',
+  'rewards',
   'kyc',
   'webhook',
   'admin',
@@ -37,6 +38,7 @@ const categoryTone = (colors: AppColors): Record<string, { bg: string; color: st
   auth: { bg: colors.infoBg, color: colors.info },
   booking: { bg: colors.infoBg, color: colors.info },
   payment: { bg: colors.successBg, color: colors.success },
+  rewards: { bg: colors.brandLight, color: colors.bookanizerOrange },
   kyc: { bg: colors.warningBg, color: colors.warning },
   webhook: { bg: colors.infoBg, color: colors.info },
   admin: { bg: colors.brandLight, color: colors.bookanizerOrange },
@@ -56,6 +58,12 @@ function getCategory(eventType: string): string {
     eventType.startsWith('signup_')
   )
     return 'auth';
+  if (
+    eventType.startsWith('points_') ||
+    eventType === 'admin_rewards_settings_updated' ||
+    eventType === 'admin_points_backfill'
+  )
+    return 'rewards';
   if (eventType.startsWith('booking_')) return 'booking';
   if (
     eventType.startsWith('payment_') ||
