@@ -10,6 +10,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import type { ScrollViewInstance } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { adminApi } from '../../../services/api';
@@ -127,7 +128,7 @@ export default function BookingsScreen() {
   const activeFilterLabel =
     STATUS_FILTERS.find((f) => f.value === statusFilter)?.label ?? 'All Bookings';
 
-  const scrollRef = useRef<ScrollView | null>(null);
+  const scrollRef = useRef<ScrollViewInstance | null>(null);
   const tableY = useRef(0);
 
   const toggleSegment = (next: StatusFilter) => {

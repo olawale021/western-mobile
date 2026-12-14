@@ -283,7 +283,7 @@ export const VendorServicesSection: React.FC<{ vendorId: string; vendorName: str
         })
       )}
 
-      <Modal visible={editing !== null} transparent animationType="fade" onRequestClose={() => !saving && setEditing(null)} statusBarTranslucent>
+      <Modal visible={editing !== null} transparent animationType="fade" onRequestClose={() => { if (!saving) setEditing(null); }} statusBarTranslucent>
         <Pressable style={styles.overlay} onPress={() => !saving && setEditing(null)}>
           <KeyboardAvoidingView
             behavior={Platform.OS === 'ios' ? 'padding' : undefined}

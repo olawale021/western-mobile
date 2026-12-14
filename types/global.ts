@@ -14,6 +14,8 @@ export interface ApiResponse<T = any> {
   message?: string;
   data?: T;
   errors?: any[];
+  /** Some endpoints put the failure reason here instead of in `message`. */
+  error?: string;
   error_code?: string;
   pagination?: {
     page: number;

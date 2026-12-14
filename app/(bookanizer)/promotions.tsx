@@ -10,6 +10,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import type { ScrollViewInstance } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { adminApi } from '../../services/api';
@@ -53,7 +54,7 @@ export default function PromotionsScreen() {
   const [createOpen, setCreateOpen] = useState(false);
   const { isSuperAdmin } = useAuth();
 
-  const scrollRef = useRef<ScrollView | null>(null);
+  const scrollRef = useRef<ScrollViewInstance | null>(null);
   const tableY = useRef(0);
 
   const scrollToTable = () => {

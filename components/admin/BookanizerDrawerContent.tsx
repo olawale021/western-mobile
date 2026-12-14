@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, AppState, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { DrawerContentScrollView, DrawerContentComponentProps } from '@react-navigation/drawer';
+import { DrawerContentScrollView, type DrawerContentComponentProps } from 'expo-router/drawer';
 import { Ionicons } from '@expo/vector-icons';
 import { router, usePathname } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -42,6 +42,7 @@ const items: MenuItem[] = [
     basePath: '/beauticians',
     children: [{ label: 'Subscriptions', path: 'subscriptions' }, { label: 'Spotlight', path: 'spotlight' }],
   },
+  { name: 'organizations', label: 'Organizations', icon: 'business-outline', basePath: '/organizations' },
   { name: 'users', label: 'Users', icon: 'people-outline', basePath: '/users' },
   { name: 'whatsapp', label: 'WhatsApp', icon: 'logo-whatsapp', basePath: '/whatsapp' },
   {
@@ -61,6 +62,13 @@ const items: MenuItem[] = [
     children: [{ label: 'Webhooks', path: 'webhooks' }],
   },
   { name: 'bookings', label: 'Bookings', icon: 'calendar-outline', basePath: '/bookings' },
+  {
+    name: 'booking-intents',
+    label: 'Recover Booking',
+    icon: 'refresh-circle-outline',
+    basePath: '/booking-intents',
+    superAdminOnly: true,
+  },
   { name: 'reports', label: 'Reports/Insights', icon: 'pie-chart-outline', basePath: '/reports' },
   { name: 'website-analytics', label: 'Website Analytics', icon: 'bar-chart-outline', basePath: '/website-analytics' },
   { name: 'referrals', label: 'Referrals', icon: 'sync-outline', basePath: '/referrals' },

@@ -1,5 +1,5 @@
 import { Alert } from 'react-native';
-import { requireOptionalNativeModule } from 'expo-modules-core';
+import { requireOptionalNativeModule } from 'expo';
 
 const DOC_MIME_TYPES = [
   'application/pdf',

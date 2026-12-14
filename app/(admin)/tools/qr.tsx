@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import type { HostInstance } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import QRCode from 'react-native-qrcode-svg';
@@ -28,7 +29,7 @@ export default function QrToolScreen() {
   const [text, setText] = useState('https://www.bookanizer.com/user-select');
   const [phone, setPhone] = useState('');
   const [message, setMessage] = useState('');
-  const qrRef = useRef<View>(null);
+  const qrRef = useRef<HostInstance>(null);
 
   const applyWhatsAppBuilder = () => {
     const digits = phone.replace(/[^\d]/g, '');

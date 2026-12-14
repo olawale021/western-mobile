@@ -15,6 +15,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import type { ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -76,7 +77,7 @@ export default function ChatSessionDetailScreen() {
     fileName?: string;
   } | null>(null);
 
-  const scrollRef = useRef<ScrollView | null>(null);
+  const scrollRef = useRef<ScrollViewInstance | null>(null);
   const quickReplyRef = useRef<QuickReplyPickerRef>(null);
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
 

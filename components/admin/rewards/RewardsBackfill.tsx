@@ -150,7 +150,7 @@ export const RewardsBackfill: React.FC<{ reloadKey: number; onDone: () => void }
         })
       )}
 
-      <Modal visible={!!preview} transparent animationType="slide" onRequestClose={() => !crediting && setPreview(null)}>
+      <Modal visible={!!preview} transparent animationType="slide" onRequestClose={() => { if (!crediting) setPreview(null); }}>
         <View style={styles.overlay}>
           <Pressable style={StyleSheet.absoluteFill} onPress={() => !crediting && setPreview(null)} />
           <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom + 12, spacing.lg) }]}>

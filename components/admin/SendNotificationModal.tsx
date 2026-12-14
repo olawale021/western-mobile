@@ -1332,7 +1332,7 @@ export const SendNotificationModal: React.FC<SendNotificationModalProps> = ({
         visible={showConfirm}
         transparent
         animationType="fade"
-        onRequestClose={() => !sending && setShowConfirm(false)}
+        onRequestClose={() => { if (!sending) setShowConfirm(false); }}
       >
         <View style={styles.confirmOverlay}>
           <View style={styles.confirmCard}>

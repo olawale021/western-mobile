@@ -11,6 +11,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import type { ScrollViewInstance } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
@@ -100,7 +101,7 @@ export default function UsersScreen() {
   const [debouncedWaitlistSearch, setDebouncedWaitlistSearch] = useState('');
   const [waitlistType, setWaitlistType] = useState<WaitlistType>('all');
 
-  const scrollRef = useRef<ScrollView | null>(null);
+  const scrollRef = useRef<ScrollViewInstance | null>(null);
   const tableY = useRef(0);
 
   const toggleSegment = (next: UserSegment) => {

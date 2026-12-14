@@ -128,7 +128,7 @@ export default function CustomerContextSheet({ visible, onClose, identifier, ret
     >
       <View style={styles.backdrop}>
         <Pressable
-          style={StyleSheet.absoluteFillObject}
+          style={StyleSheet.absoluteFill}
           onPress={onClose}
           accessibilityRole="button"
           accessibilityLabel="Close customer profile"

@@ -27,12 +27,14 @@ function BookanizerDrawerNavigator() {
         options={{ title: 'Platform Fees', drawerItemStyle: { display: 'none' } }}
       />
       <Drawer.Screen name="beauticians" options={{ title: 'Beauticians' }} />
+      <Drawer.Screen name="organizations" options={{ title: 'Organizations' }} />
       <Drawer.Screen name="users" options={{ title: 'Users' }} />
       <Drawer.Screen name="whatsapp" options={{ title: 'WhatsApp' }} />
       <Drawer.Screen name="kyc" options={{ title: 'KYC' }} />
       <Drawer.Screen name="transactions" options={{ title: 'Transactions' }} />
       <Drawer.Screen name="payments" options={{ title: 'Payments' }} />
       <Drawer.Screen name="bookings" options={{ title: 'Bookings' }} />
+      <Drawer.Screen name="booking-intents" options={{ title: 'Recover Booking' }} />
       <Drawer.Screen name="reports" options={{ title: 'Reports/Insights' }} />
       <Drawer.Screen name="website-analytics" options={{ title: 'Website Analytics' }} />
       <Drawer.Screen name="referrals" options={{ title: 'Referrals' }} />
